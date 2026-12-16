@@ -1091,7 +1091,8 @@ export class Game {
     } else {
       const a = this.menuCam.a; cam.position.set(Math.sin(a * 0.5) * 1.2 + 0.6, 1.55, 3.6); cam.lookAt(0.3, 1.15, 0);
     }
-    this.r.autoClear = true; this.r.render(this.scene, cam);
+    this.r.autoClear = true;
+    if (this.composer) { const rp = this.composer.passes[0]; rp.camera = cam; if (this.aoPass) this.aoPass.camera = cam; this.composer.render(); } else this.r.render(this.scene, cam);
     if (this.running && !p.dead) {
       const st = { anim: p.state === 'idle' ? '' : p.state, k: p.k, combo: p.combo, speed: p.speed, ground: p.ground, blocking: p.blocking, heavy: p.heavy, charge: p.charge, hurt: p.hurt, mana: p.mana >= 30 ? 1 : 0 };
       this.vm.update(1 / 60, st, this.lookD || [0, 0]);

@@ -13,3 +13,5 @@ A 3D first-person gladiator arena game for PC and phone. Made by **Ulian Voskobo
 
 ## Credits
 The base humanoid mesh and animations come from the Universal Animation Library by Quaternius, released under CC0 (`www/assets/LICENSE-fighter-model-CC0.txt`). Everything else (gear, faces, the arena, UI, audio and code) is original.
+
+Textures and the sky HDRI are from Poly Haven (CC0): coast_sand_01, large_sandstone_blocks_01, sandstone_blocks_04, marble_01, brown_planks_05, forest_ground_04, aerial_rocks_02, snow_02, cobblestone_floor_001, kloofendal_48d_partly_cloudy_puresky.

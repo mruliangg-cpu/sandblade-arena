@@ -87,7 +87,7 @@ const defaults = () => ({
   owned: { w: { fists: 1, club: 1 }, s: { none: 1, wood: 1 }, a: { 0: 1 } },
   ladder: 0, prestige: 0, bestWave: 0, bestWaveMP: 0, gems: 0,
   passXp: 0, passClaimed: 0, outfit: 'default', wskin: 'steel', outfits: { default: 1 }, wskins: { steel: 1 }, crests: {},
-  settings: { sens: 1, sfx: 0.8, music: 0.45, quality: 1, fov: 75, blood: 1, shake: 1, invert: 0, autoAim: 1 },
+  settings: { sens: 1, sfx: 0.8, music: 0.45, quality: (('ontouchstart' in window) || navigator.maxTouchPoints > 0) ? 0 : 2, fov: 75, blood: 1, shake: 1, invert: 0, autoAim: 1 },
   tutorial: 0, tips: {},
 });
 export let save;

@@ -4,6 +4,18 @@ import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js
 import { mat } from './char.js';
 
 export const ARENA_R = 25.5;
+// CC0 PBR textures (Poly Haven) — shared cache
+const texLoader = new THREE.TextureLoader(); const texCache = {};
+function ptex(file, rep, srgb) {
+  const k = file + rep[0] + 'x' + rep[1]; if (texCache[k]) return texCache[k];
+  const t = texLoader.load('assets/tex/' + file + '.jpg'); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(rep[0], rep[1]); t.anisotropy = 8;
+  if (srgb) t.colorSpace = THREE.SRGBColorSpace; return texCache[k] = t;
+}
+export function pbr(id, rep = [1, 1], tint = 0xffffff, extra = {}) {
+  return new THREE.MeshStandardMaterial(Object.assign({ map: ptex(id + '_d', rep, true), normalMap: ptex(id + '_n', rep), roughnessMap: ptex(id + '_r', rep), color: tint, roughness: 1, metalness: 0, normalScale: new THREE.Vector2(1, 1) }, extra));
+}
+const FLOOR = { sunfall: ['coast_sand_01', 0xffe9c8], salt: ['coast_sand_01', 0xffffff], grove: ['forest_ground_04', 0xffffff], ash: ['aerial_rocks_02', 0x6a5650], frost: ['snow_02', 0xffffff], storm: ['cobblestone_floor_001', 0xb8b0c8] };
+const WALLT = { sunfall: 0xffffff, salt: 0xfff4e6, grove: 0xb8c8a0, ash: 0x6a5a56, frost: 0xd8e6f4, storm: 0x9a94b0 };
 const WALL_R = 27;
 
 function canvasTex(w, h, draw, repeat) {
@@ -100,7 +112,7 @@ export class World {
       const a = rr(0, Math.PI * 2), d = rr(200, 300); sp.position.set(Math.cos(a) * d, rr(70, 130), Math.sin(a) * d); sp.scale.set(rr(120, 200), rr(50, 70), 1); S.add(sp);
     }
     // lights
-    S.add(new THREE.HemisphereLight(NI ? 0x6a7ab8 : 0xcfe4ff, NI ? 0x3a2a20 : 0xb08a5a, NI ? 0.55 : 1.5));
+    S.add(new THREE.HemisphereLight(NI ? 0x6a7ab8 : 0xcfe4ff, NI ? 0x3a2a20 : 0x9a7a50, NI ? 0.5 : 1.0));
     const sun = this.sun = new THREE.DirectionalLight(NI ? 0x9ab4ff : this.theme.id === 'ash' ? 0xffb070 : 0xfff0d0, NI ? 0.9 : 2.6);
     sun.position.set(-26, 44, -34);
     if (this.q >= 1) {
@@ -109,11 +121,11 @@ export class World {
       sun.shadow.bias = -0.0006; sun.shadow.normalBias = 0.03;
     }
     S.add(sun); S.add(sun.target);
-    this.scene.fog = new THREE.Fog(NI ? 0x10142a : TH.fog, NI ? 40 : 80, NI ? 160 : 260);
+    this.scene.fog = new THREE.Fog(NI ? 0x10142a : TH.fog, NI ? 40 : 110, NI ? 160 : 340);
     if (NI) for (const a of [0, Math.PI / 2, Math.PI, Math.PI * 1.5]) { const pl = new THREE.PointLight(0xff9a40, 30, 22, 1.6); pl.position.set(Math.cos(a) * 24, 3.5, Math.sin(a) * 24); S.add(pl); }
 
     // sand floor
-    const sand = new THREE.Mesh(new THREE.CircleGeometry(WALL_R + 0.5, 64), new THREE.MeshLambertMaterial({ map: sandTex(TH.sand) }));
+    const fl = FLOOR[this.theme.id] || FLOOR.sunfall; const sand = new THREE.Mesh(new THREE.CircleGeometry(WALL_R + 0.5, 64), pbr(fl[0], [14, 14], fl[1]));
     sand.rotation.x = -Math.PI / 2; sand.receiveShadow = true; S.add(sand);
     // central emblem ring in sand (darker raked circle)
     const ringT = canvasTex(512, 512, (x, w, h) => {
@@ -126,11 +138,11 @@ export class World {
 
     // arena wall (inner face) with gates
     const stoneT = stoneTex(TH.stone); stoneT.wrapS = stoneT.wrapT = THREE.RepeatWrapping; stoneT.repeat.set(24, 2);
-    const wallMat = new THREE.MeshLambertMaterial({ map: stoneT });
+    const wallMat = pbr('large_sandstone_blocks_01', [22, 1.4], WALLT[this.theme.id] || 0xffffff);
     const wall = new THREE.Mesh(new THREE.CylinderGeometry(WALL_R, WALL_R, 4.2, 96, 1, true), wallMat);
     wall.material.side = THREE.BackSide; wall.position.y = 2.1; wall.receiveShadow = true; S.add(wall);
     // coping on top of wall
-    const cop = new THREE.Mesh(new THREE.TorusGeometry(WALL_R + 0.25, 0.35, 4, 96), mat(0xcfae84));
+    const cop = new THREE.Mesh(new THREE.TorusGeometry(WALL_R + 0.25, 0.35, 8, 128), pbr('marble_01', [60, 1], 0xe8dcc4));
     cop.rotation.x = Math.PI / 2; cop.position.y = 4.25; S.add(cop);
     // base trim
     const trim = new THREE.Mesh(new THREE.TorusGeometry(WALL_R - 0.05, 0.25, 4, 96), mat(0x8a6a48));
@@ -178,7 +190,7 @@ export class World {
     pts.push(new THREE.Vector2(r0 + steps * 1.6, h0 + steps * 1.05));
     pts.push(new THREE.Vector2(r0 + steps * 1.6 + 0.5, 0));
     const standT = stoneTex(TH.stand); standT.wrapS = standT.wrapT = THREE.RepeatWrapping; standT.repeat.set(40, 1);
-    const stands = new THREE.Mesh(new THREE.LatheGeometry(pts.reverse(), 96), new THREE.MeshLambertMaterial({ map: standT, side: THREE.DoubleSide }));
+    const stands = new THREE.Mesh(new THREE.LatheGeometry(pts.reverse(), 96), pbr('sandstone_blocks_04', [36, 2], WALLT[this.theme.id] || 0xffffff, { side: THREE.DoubleSide }));
     stands.receiveShadow = true; S.add(stands);
     this.standTopR = r0 + steps * 1.6; this.standTopH = h0 + steps * 1.05;
 
@@ -188,9 +200,9 @@ export class World {
     // upper arcade: pillars + arches (instanced)
     const N = 48, R = this.standTopR + 0.6, H = this.standTopH;
     const pillarG = mergeGeometries([new THREE.CylinderGeometry(0.5, 0.56, 7, 14).translate(0, 3.5, 0), new THREE.BoxGeometry(1.3, 0.35, 1.3).translate(0, 0.17, 0), new THREE.BoxGeometry(1.25, 0.3, 1.25).translate(0, 6.85, 0)]);
-    const pil = new THREE.InstancedMesh(pillarG, mat(0xe2c79f), N); pil.castShadow = true;
+    const marble = pbr('marble_01', [1, 2], WALLT[this.theme.id] === 0xffffff ? 0xf4ead8 : WALLT[this.theme.id]); const pil = new THREE.InstancedMesh(pillarG, marble, N); pil.castShadow = true;
     const archG = new THREE.TorusGeometry(R * Math.PI / N - 0.55, 0.42, 8, 18, Math.PI); archG.translate(0, 7, 0);
-    const arch = new THREE.InstancedMesh(archG, mat(0xd6b88e), N);
+    const arch = new THREE.InstancedMesh(archG, marble, N);
     const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), v = new THREE.Vector3(), one = new THREE.Vector3(1, 1, 1);
     for (let i = 0; i < N; i++) {
       const a = i / N * Math.PI * 2;
@@ -200,7 +212,7 @@ export class World {
       m4.compose(v.set(Math.cos(a2) * R, H, Math.sin(a2) * R), q, one); arch.setMatrixAt(i, m4);
     }
     S.add(pil); S.add(arch);
-    const lint = new THREE.Mesh(new THREE.CylinderGeometry(R + 0.7, R + 0.7, 1.4, 64, 1, true), new THREE.MeshLambertMaterial({ color: 0xc9a77a, side: THREE.DoubleSide }));
+    const lint = new THREE.Mesh(new THREE.CylinderGeometry(R + 0.7, R + 0.7, 1.4, 64, 1, true), pbr('sandstone_blocks_04', [40, 0.5], WALLT[this.theme.id] || 0xffffff, { side: THREE.DoubleSide }));
     lint.position.y = H + 8.2; S.add(lint);
     // velarium awnings (striped sails) on part of the ring
     const sailT = canvasTex(256, 64, (x, w, h) => { for (let i = 0; i < 8; i++) { x.fillStyle = i % 2 ? '#e9dcc0' : '#a32a22'; x.fillRect(i * 32, 0, 32, h); } });
@@ -232,7 +244,7 @@ export class World {
   }
   buildProps(S) {
     const id = this.theme.id;
-    const colM = mat(id === 'ash' ? 0x4a3a36 : id === 'frost' ? 0xcfe0ee : id === 'storm' ? 0x8a84a0 : 0xd4b48a);
+    const colM = pbr('marble_01', [1, 1.5], id === 'ash' ? 0x5a4a46 : id === 'frost' ? 0xdfeaf6 : id === 'storm' ? 0x9a94b0 : 0xf0e2c8); const wood = pbr('brown_planks_05', [1, 1]);
     const spots = [[9, -6], [-8, 8], [-11, -9], [12, 9], [3, 15], [-16, 1], [17, -3], [-3, -17], [20, 13], [-20, -12]];
     spots.forEach(([x, z], i) => {
       const kind = i < 4 ? 'big' : 'small';
@@ -249,11 +261,11 @@ export class World {
         const ch = new THREE.Mesh(new THREE.CylinderGeometry(0.5, 0.55, 0.8, 12), colM); ch.position.set(x + 1.3, 0.4, z + 0.5); ch.rotation.z = Math.PI / 2; ch.rotation.y = rr(0, 3); ch.castShadow = true; S.add(ch);
         this.colliders.push({ x, z, r: 0.95 });
       } else if (i % 2) {
-        for (let k = 0; k < 3; k++) { const bx = x + (k - 1) * 0.75, bz = z + (k === 1 ? 0.6 : 0); const b = new THREE.Mesh(new THREE.CylinderGeometry(0.36, 0.36, 0.95, 12), mat(0x7a4b22)); b.position.set(bx, 0.48, bz); b.castShadow = true; S.add(b); for (const y of [0.18, 0.78]) { const r = new THREE.Mesh(new THREE.TorusGeometry(0.37, 0.025, 4, 14), mat(0x3b3631, 0.5)); r.rotation.x = Math.PI / 2; r.position.set(bx, y, bz); S.add(r); } }
+        for (let k = 0; k < 3; k++) { const bx = x + (k - 1) * 0.75, bz = z + (k === 1 ? 0.6 : 0); const b = new THREE.Mesh(new THREE.CylinderGeometry(0.36, 0.36, 0.95, 16), wood); b.position.set(bx, 0.48, bz); b.castShadow = true; S.add(b); for (const y of [0.18, 0.78]) { const r = new THREE.Mesh(new THREE.TorusGeometry(0.37, 0.025, 4, 14), mat(0x3b3631, 0.5)); r.rotation.x = Math.PI / 2; r.position.set(bx, y, bz); S.add(r); } }
         this.colliders.push({ x, z: z + 0.2, r: 1.3 });
       } else {
-        const c = new THREE.Mesh(new THREE.BoxGeometry(1.2, 1.0, 1.2), mat(0x8a5a2b)); c.position.set(x, 0.5, z); c.rotation.y = rr(0, 1); c.castShadow = c.receiveShadow = true; S.add(c);
-        const c2 = new THREE.Mesh(new THREE.BoxGeometry(0.8, 0.7, 0.8), mat(0x9a6a3b)); c2.position.set(x + 0.2, 1.35, z - 0.1); c2.rotation.y = rr(0, 1); c2.castShadow = true; S.add(c2);
+        const c = new THREE.Mesh(new THREE.BoxGeometry(1.2, 1.0, 1.2), wood); c.position.set(x, 0.5, z); c.rotation.y = rr(0, 1); c.castShadow = c.receiveShadow = true; S.add(c);
+        const c2 = new THREE.Mesh(new THREE.BoxGeometry(0.8, 0.7, 0.8), wood); c2.position.set(x + 0.2, 1.35, z - 0.1); c2.rotation.y = rr(0, 1); c2.castShadow = true; S.add(c2);
         this.colliders.push({ x, z, r: 1.0 });
       }
     });

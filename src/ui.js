@@ -409,6 +409,26 @@ export class UI {
     }
     c.globalAlpha = 1;
   }
-  resize(w, h, dpr) { this.dpr = dpr; this.ov.width = w * dpr; this.ov.height = h * dpr; }
+  resize(w, h, dpr) { this.dpr = dpr; this.ov.width = w * dpr; this.ov.height = h * dpr; this.layoutTouch(w, h); }
+  // touch controls: clean arc around the attack button, scaled to the screen
+  layoutTouch(w, h) {
+    const k = Math.max(0.66, Math.min(1.15, Math.min(h / 430, w / 760)));
+    const cx = w - 82 * k - 12, cy = h - 82 * k - 8;
+    const place = (id, ang, rad, size) => { const el = $(id); if (!el) return; const a = ang * Math.PI / 180; const x = cx + Math.cos(a) * rad * k, y = cy - Math.sin(a) * rad * k, sz = size * k; Object.assign(el.style, { left: (x - sz / 2) + 'px', top: (y - sz / 2) + 'px', right: 'auto', bottom: 'auto', width: sz + 'px', height: sz + 'px', margin: 0 }); };
+    place('#tbAtk', 0, 0, 108);
+    place('#tbBlk', 180, 108, 76);
+    place('#tbKick', 135, 108, 62);
+    place('#tbJump', 90, 108, 62);
+    place('#tbSk1', 180, 192, 64);
+    place('#tbSk2', 154, 192, 64);
+    place('#tbSpell', 128, 192, 60);
+    place('#tbThrow', 102, 192, 56);
+    place('#tbDash', 76, 192, 56);
+    const pot = $('#tbPot'); if (pot) Object.assign(pot.style, { left: 'auto', top: (70 * k) + 'px', right: '16px', bottom: 'auto', width: 48 * k + 'px', height: 48 * k + 'px' });
+    const use = $('#tbUse'); if (use) Object.assign(use.style, { left: '50%', top: 'auto', bottom: (h * 0.26) + 'px', marginLeft: '-50px', width: '100px', height: '52px' });
+    document.querySelectorAll('.tb').forEach(el => el.style.fontSize = Math.round((el.id === 'tbAtk' ? 34 : el.id === 'tbBlk' ? 26 : 12) * k) + 'px');
+    const sz = $('#stickZone'); if (sz) Object.assign(sz.style, { width: Math.min(w * 0.45, w - 380 * k) + 'px', height: '70%' });
+    const lz = $('#lookZone'); if (lz) Object.assign(lz.style, { width: '55%' });
+  }
 }
 function esc(s) { return String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c])); }
