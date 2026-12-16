@@ -241,10 +241,13 @@ export class Fighter3D {
     for (const sb of [b.shinL, b.shinR]) for (let i = 0; i < 4; i++) { const l = P(rbox(0.11, 0.008, 0.008, 0.003), leather, sb, 0, 0.27 + i * 0.035, 0.035, 1, 1, 1, 0); l.rotation.y = (i % 2 ? 0.5 : -0.5); }
     // weapon / shield mounts
     this.weaponMount = new THREE.Group(); b.handR.add(this.weaponMount);
-    this.weaponMount.position.set(0.0, 0.075, 0.025);
-    this.weaponMount.rotation.set(0, -Math.PI / 2, 0);
+    this.weaponMount.position.set(0.0, 0.07, 0.02);
+    // blade perpendicular to the fingers, pointing forward out of the fist
+    this.weaponMount.quaternion.setFromUnitVectors(new THREE.Vector3(0, 0, 1), new THREE.Vector3(-0.4, 0, 0.92).normalize());
+    this._wq = this.weaponMount.quaternion.clone();
     this.shieldMount = new THREE.Group(); b.foreL.add(this.shieldMount);
-    this.shieldMount.position.set(-0.07, 0.15, 0.0); this.shieldMount.rotation.set(0, -Math.PI / 2, 0);
+    const sn = new THREE.Vector3(-0.66, 0, -0.75).normalize();
+    this.shieldMount.position.set(sn.x * 0.06, 0.15, sn.z * 0.06); this.shieldMount.quaternion.setFromUnitVectors(new THREE.Vector3(0, 0, 1), sn);
     this.setWeapon(look.weapon || 'fists');
     this.setShield(look.shield || 'none');
   }
@@ -329,8 +332,8 @@ export class Fighter3D {
       if (this.hasShield || fists) {
         b.upL.rotation.x -= 1.0; b.upL.rotation.z -= 0.25; b.foreL.rotation.x -= 0.9;
         if (fists) { b.upR.rotation.x -= 1.0; b.upR.rotation.z += 0.25; b.foreR.rotation.x -= 0.9; }
-      } else { b.upR.rotation.x -= 0.9; b.foreR.rotation.x -= 0.8; this.weaponMount.rotation.z = 1.3; }
-    } else this.weaponMount.rotation.z = 0;
+      } else { b.upR.rotation.x -= 0.9; b.foreR.rotation.x -= 0.8; }
+    }
     if (st === 'fly') { const tt = this.time * 14; b.upL.rotation.x += Math.sin(tt) * 0.9; b.upR.rotation.x += Math.cos(tt * 1.1) * 0.9; b.thighL.rotation.x += Math.sin(tt * 0.9 + 1) * 0.7; b.thighR.rotation.x += Math.cos(tt * 1.2) * 0.7; b.foreL.rotation.x -= 0.6; b.foreR.rotation.x -= 0.6; }
     if (st === 'stun') { b.spine.rotation.z += Math.sin(this.time * 5) * 0.15; b.head.rotation.z += Math.sin(this.time * 5 + 1) * 0.3; }
     // cloth sway

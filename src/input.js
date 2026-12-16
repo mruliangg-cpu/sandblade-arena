@@ -52,8 +52,9 @@ export function initInput(onPause) {
     In.lookY += e.movementY * 0.0022 * save.settings.sens * (save.settings.invert ? -1 : 1);
   });
   document.addEventListener('pointerlockchange', () => {
+    const was = In.locked;
     In.locked = document.pointerLockElement === cv;
-    if (!In.locked && In.enabled && !isTouch) onPause(true);
+    if (was && !In.locked && In.enabled && !isTouch) onPause(true);
   });
   // ---------- touch ----------
   const zone = document.getElementById('stickZone'), stick = document.getElementById('stick'), knob = document.getElementById('knob');
