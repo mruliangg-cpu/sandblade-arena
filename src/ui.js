@@ -354,11 +354,13 @@ export class UI {
     $('#charge').style.opacity = p.state === 'wind' && p.charge > 0.05 ? 1 : 0; $('#chargeF').style.width = (p.charge * 100) + '%';
     // prompt
     let pr = '';
-    if (g.nearWeapon) pr = (isTouch ? 'Tap USE' : 'Press E') + ' to take ' + WEAPONS[g.nearWeapon.kind.slice(2)].n;
+    if (g.held) pr = (isTouch ? 'Tap ⚔ or THROW' : 'Click or press T') + ' to throw it!';
+    else if (g.nearWeapon) pr = (isTouch ? 'Tap USE' : 'Press E') + ' to take ' + WEAPONS[g.nearWeapon.kind.slice(2)].n;
+    else if (g.nearProp) pr = (isTouch ? 'Tap USE' : 'Press E') + (g.nearProp.weapon ? ' to take back your ' + WEAPONS[g.nearProp.weapon].n : ' to pick up the ' + g.nearProp.kind);
     else if (g.reviveTarget) pr = (isTouch ? 'Hold USE' : 'Hold E') + ' to revive ' + g.reviveTarget.name + (p.reviveT > 0 ? ' ' + Math.round(p.reviveT / 2.5 * 100) + '%' : '');
     else if (p.downed) pr = 'You are down — wait for a teammate';
     const pe = $('#prompt'); pe.style.display = pr ? 'block' : 'none'; pe.textContent = pr;
-    $('#tbUse').style.display = (g.nearWeapon || g.reviveTarget) && isTouch ? 'flex' : 'none';
+    $('#tbUse').style.display = (g.nearWeapon || g.reviveTarget || g.nearProp) && isTouch && !g.held ? 'flex' : 'none';
     $('#tbSpell').classList.toggle('cd', p.mana < 30 || p.spellCD > 0); $('#tbKick').classList.toggle('cd', p.kickCD > 0); $('#tbDash').classList.toggle('cd', p.dashCD > 0);
     // overlay: bars/names/numbers
     c.setTransform(dpr, 0, 0, dpr, 0, 0); c.clearRect(0, 0, W, H);

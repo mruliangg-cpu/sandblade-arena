@@ -23,7 +23,7 @@ export const SKILLS = {
 const R = (a, b) => a + Math.random() * (b - a);
 const pick = a => a[(Math.random() * a.length) | 0];
 const clamp = (v, a, b) => v < a ? a : v > b ? b : v;
-const STATES = ['spawn', 'chase', 'circle', 'wind', 'strike', 'recover', 'block', 'hit', 'stun', 'dead', 'throw', 'slam', 'charge', 'cheer', 'kick', 'idle', 'roll'];
+const STATES = ['spawn', 'chase', 'circle', 'wind', 'strike', 'recover', 'block', 'hit', 'stun', 'dead', 'throw', 'slam', 'charge', 'cheer', 'kick', 'idle', 'roll', 'down'];
 const EYE = 1.62;
 
 export function playerLook(over = {}) {
@@ -100,6 +100,7 @@ export class Game {
     this.mode = opts.mode; this.opts = opts; this.online = !!opts.online; this.isHost = !this.online || Net.isHost;
     this.setArena(opts.arena || 'sunfall', !!opts.night);
     this.stageMode = !!opts.stage; this.weatherT = 6;
+    for (const st of this.stains || []) this.scene.remove(st.m); this.stains = [];
     this.running = true; this.paused = false; this.previewModel.root.visible = false;
     const p = this.p = this.newPlayer();
     this.applyLoadout(); p.hp = p.maxHp;
@@ -118,6 +119,7 @@ export class Game {
       Snd.play('horn');
     }
     this.world.excite = 0.6;
+    this.buildProps(); this.vm.setHeld(null);
   }
   setArena(id, night) {
     if (this.world && this.world.theme.id === id && this.world.night === night) return;
@@ -147,7 +149,7 @@ export class Game {
     for (const g of this.world.gates) g.target = 0;
   }
   quit() {
-    this.running = false; this.clearMatch();
+    this.running = false; this.clearMatch(); for (const pr of this.props || []) this.scene.remove(pr.obj); this.props = []; this.held = null;
     for (const r of this.remotes.values()) this.scene.remove(r.model.root);
     this.remotes.clear();
     if (this.online) { Net.leave(); this.online = false; }
@@ -188,6 +190,7 @@ export class Game {
     const maxTok = this.mode === 'survival' ? 2 + Math.min(2, Math.floor((this.wave || 1) / 6)) : 9;
     for (const e of this.enemies.values()) {
       e.t += dt;
+      if (e.rag) { this.updateRag(e, dt); if (e.state === 'dead') { this.updateDeadEnemy(e, dt); } continue; }
       if (e.state === 'dead') { this.updateDeadEnemy(e, dt); continue; }
       if (!this.isHost) continue;
       // knockback velocity
@@ -314,6 +317,42 @@ export class Game {
     }
   }
   setE(e, s) { e.state = s; e.t = 0; e.k = 0; }
+  // ragdoll-style launch: the body flies, tumbles, bounces, then lies down (and gets back up if alive)
+  launch(e, dx, dz, kb, dead) {
+    const l = Math.hypot(dx, dz) || 1;
+    e.rag = { vx: dx / l * kb * 0.85, vz: dz / l * kb * 0.85, vy: 2.5 + kb * 0.32, y: 0.05, spin: (Math.random() < 0.5 ? 1 : -1) * (4 + kb * 0.4), tilt: 0, phase: 'fly', t: 0, dead: !!dead, ax: dz / l, az: -dx / l, bounces: 0 };
+    e.vel.set(0, 0, 0); e.blocking = false;
+    if (!dead && e.state !== 'dead') this.setE(e, 'down');
+    if (this.online && this.isHost) Net.send('all', { k: 'rag', id: e.id, vx: e.rag.vx, vz: e.rag.vz, vy: e.rag.vy, sp: e.rag.spin });
+  }
+  updateRag(e, dt) {
+    const r = e.rag; r.t += dt;
+    if (r.phase === 'fly') {
+      r.vy -= 16 * dt; r.y += r.vy * dt; e.pos.x += r.vx * dt; e.pos.z += r.vz * dt; r.tilt += r.spin * dt;
+      const before = { x: e.pos.x, z: e.pos.z }; this.world.collide(e.pos, 0.35);
+      if (Math.abs(before.x - e.pos.x) + Math.abs(before.z - e.pos.z) > 0.01) { r.vx *= -0.35; r.vz *= -0.35; if (this.isHost && Math.hypot(r.vx, r.vz) > 1) this.damageEnemy(e, 8, e.lastHitBy, { wall: true }); this.shake = Math.max(this.shake, 0.15 * this.vol(e.pos)); }
+      // bodies flying into other fighters knock them over too
+      if (this.isHost && Math.hypot(r.vx, r.vz) > 5) for (const o of this.enemies.values()) if (o !== e && o.state !== 'dead' && !o.rag && Math.hypot(o.pos.x - e.pos.x, o.pos.z - e.pos.z) < 0.9) { this.damageEnemy(o, 10, e.lastHitBy, { dx: r.vx / 8, dz: r.vz / 8, kb: 9 }); }
+      if (r.y <= 0) {
+        r.y = 0; this.fx.burst('dust', e.pos.x, 0, e.pos.z, 0, 0, 0.8); Snd.play('kick', this.vol(e.pos) * 0.8);
+        if (r.bounces < 1 && Math.abs(r.vy) > 4) { r.vy = -r.vy * 0.32; r.vx *= 0.55; r.vz *= 0.55; r.bounces++; r.spin *= 0.4; }
+        else { r.phase = 'slide'; r.t = 0; }
+      }
+    } else if (r.phase === 'slide') {
+      e.pos.x += r.vx * dt; e.pos.z += r.vz * dt; r.vx *= Math.pow(0.02, dt); r.vz *= Math.pow(0.02, dt); r.tilt *= Math.pow(0.001, dt); this.world.collide(e.pos, 0.35);
+      if (r.t > 0.35) { r.phase = 'lie'; r.t = 0; r.tilt = 0; }
+    } else if (r.phase === 'lie') {
+      if (!r.dead && e.state !== 'dead' && r.t > (e.duel ? 0.6 : 1.1)) { r.phase = 'getup'; r.t = 0; }
+    } else if (r.phase === 'getup') {
+      if (r.t > 0.9) { e.rag = null; if (e.state === 'down') this.setE(e, 'chase'); }
+    }
+  }
+  blood(x, z, size = 1) {
+    if (!this._bloodTex) { const c = document.createElement('canvas'); c.width = c.height = 128; const g = c.getContext('2d'); for (let i = 0; i < 14; i++) { g.fillStyle = `rgba(${110 + Math.random() * 40},8,6,${0.5 + Math.random() * 0.4})`; g.beginPath(); g.ellipse(64 + R(-30, 30), 64 + R(-30, 30), R(6, 26), R(5, 18), R(0, 3), 0, 7); g.fill(); } this._bloodTex = new THREE.CanvasTexture(c); this._bloodGeo = new THREE.PlaneGeometry(1, 1); }
+    const m = new THREE.Mesh(this._bloodGeo, new THREE.MeshBasicMaterial({ map: this._bloodTex, transparent: true, depthWrite: false, opacity: 0.85 }));
+    m.rotation.set(-Math.PI / 2, 0, R(0, 6.28)); m.position.set(x, 0.02 + Math.random() * 0.01, z); m.scale.setScalar(size * R(0.8, 1.3)); this.scene.add(m);
+    this.stains = this.stains || []; this.stains.push({ m, t: 0 }); if (this.stains.length > 70) { const o = this.stains.shift(); this.scene.remove(o.m); o.m.material.dispose(); }
+  }
   enemyStrike(e, tgt, dmg, reach, cone) {
     if (!tgt) return;
     const dx = tgt.pos.x - e.pos.x, dz = tgt.pos.z - e.pos.z, d = Math.hypot(dx, dz);
@@ -369,14 +408,19 @@ export class Game {
     if (!this.isHost) { Net.send('host', { k: 'hit', eid: e.id, dmg, dx: o.dx || 0, dz: o.dz || 0, kb: o.kb || 0, stun: o.stun || 0, heavy: !!o.heavy, fire: !!o.fire, wall: !!o.wall }); return dmg; }
     dmg = Math.max(1, Math.round(dmg));
     e.hp -= dmg; e.flash = 1; e.lastHitBy = by || e.lastHitBy;
-    if (o.kb) { e.vel.x += (o.dx || 0) * o.kb; e.vel.z += (o.dz || 0) * o.kb; }
-    if (o.stun) { e.stunT = Math.max(e.stunT, o.stun); this.setE(e, 'stun'); }
+    if (o.kb) { if (o.kb >= 8 && !e.def.boss && (!e.def.heavy || o.kb >= 14)) { this.launch(e, o.dx || 0, o.dz || 0, o.kb); } else { e.vel.x += (o.dx || 0) * o.kb; e.vel.z += (o.dz || 0) * o.kb; } }
+    if (save.settings.blood && dmg >= 8) this.blood(e.pos.x + R(-.4, .4), e.pos.z + R(-.4, .4), 0.4 + dmg / 60);
+    if (e.rag) { /* already airborne */ }
+    else if (o.stun) { e.stunT = Math.max(e.stunT, o.stun); this.setE(e, 'stun'); }
     else if (!e.def.boss && (o.heavy || Math.random() < 0.55) && e.state !== 'slam' && e.state !== 'charge' && e.hp > 0) this.setE(e, 'hit');
     if (e.hp <= 0) this.killEnemy(e, o.dx || 0, o.dz || 0, by);
     return dmg;
   }
   killEnemy(e, dx, dz, by) {
+    const wasRag = !!e.rag;
     e.hp = 0; this.setE(e, 'dead'); e.deadT = 0; e.blocking = false;
+    if (!wasRag && (Math.abs(dx) + Math.abs(dz)) > 0 && Math.random() < 0.55) this.launch(e, dx, dz, 7 + Math.random() * 4, true);
+    if (save.settings.blood) this.blood(e.pos.x, e.pos.z, 1.1);
     e.model.fallDir = Math.random() < 0.7 ? 1 : -1; e.model.fallSide = R(-1, 1);
     // fall away from hit
     if (dx || dz) { const local = angDiff(e.yaw, Math.atan2(dx, dz)); e.model.fallDir = Math.abs(local) < Math.PI / 2 ? -1 : 1; e.vel.x += dx * 3; e.vel.z += dz * 3; }
@@ -497,6 +541,12 @@ export class Game {
     const [lx, ly] = In.consumeLook(); this.lookD = [lx, ly];
     const canAct = !p.dead && !p.downed && p.stunT <= 0 && this.phase !== 'ko';
     p.yaw -= lx; p.pitch = clamp(p.pitch - ly, -1.3, 1.25);
+    // gentle auto-aim: slowly drifts your view toward the closest enemy in front of you
+    if (save.settings.autoAim && !p.dead && this.running) {
+      let best = null, ba = 0.75;
+      for (const t of this.attackTargets()) { const d = Math.hypot(t.pos.x - p.pos.x, t.pos.z - p.pos.z); if (d > WEAPONS[p.weapon].reach + 3.5) continue; const a = angDiff(Math.atan2(-Math.sin(p.yaw), -Math.cos(p.yaw)), Math.atan2(t.pos.x - p.pos.x, t.pos.z - p.pos.z)); if (Math.abs(a) < ba) { ba = Math.abs(a); best = a; } }
+      if (best !== null) p.yaw -= best * Math.min(1, dt * (p.state === 'wind' ? 2.0 : 1.1));
+    }
     p.t += dt; p.blockT += dt; p.iframes -= dt; p.dashCD -= dt; p.kickCD -= dt; p.spellCD -= dt; p.hurt = Math.max(0, p.hurt - dt * 3); p.comboT -= dt;
     if (p.stunT > 0) p.stunT -= dt;
     for (const sk of p.skills) sk.cd = Math.max(0, sk.cd - dt); p.buffT -= dt;
@@ -519,7 +569,9 @@ export class Game {
       p.blocking = blkHeld && (p.state === 'idle' || p.state === 'recover') && p.st > 0;
       if (p.blocking && !wasBlocking) p.blockT = 0;
       if (p.state === 'idle' && !p.blocking) {
-        if (atkPressed && p.st >= w.st * 0.4) {
+        if (atkPressed && this.held) { this.throwHeld(); }
+        else if (In.take('throw')) { if (this.held) this.throwHeld(); else this.throwWeapon(); }
+        else if (atkPressed && p.st >= w.st * 0.4) {
           if (p.comboT <= 0) p.combo = 0;
           p.state = 'wind'; p.t = 0; p.heavy = false; p.charge = 0;
         } else if (In.take('kick') && p.kickCD <= 0 && p.st >= 12) { p.state = 'kick'; p.t = 0; p.kickHit = false; p.kickCD = 1.4; p.st -= 12; }
@@ -611,7 +663,67 @@ export class Game {
       case 'mend': p.healT = 3; Snd.play('heal'); this.fx.burst('heal', p.pos.x, 0, p.pos.z); break;
     }
   }
-  tryUse() { if (this.nearWeapon) { const d = this.nearWeapon; if (this.online && !this.isHost) Net.send('host', { k: 'pickreq', id: d.id }); else this.grantDrop(d.id, Net.id || 'me'); } }
+  buildProps() {
+    for (const pr of this.props || []) this.scene.remove(pr.obj);
+    this.props = []; this.held = null;
+    const kinds = ['barrel', 'barrel', 'crate', 'crate', 'rock', 'rock', 'log', 'amphora'];
+    kinds.forEach((k, i) => { const a = i / kinds.length * Math.PI * 2 + 0.3, d = 9 + (i % 3) * 4; this.addProp(k, Math.cos(a) * d, Math.sin(a) * d); });
+  }
+  addProp(kind, x, z) {
+    let obj; const M2 = (g, c, m = 0) => new THREE.Mesh(g, mat(c, m));
+    if (kind === 'barrel') { obj = new THREE.Group(); obj.add(M2(new THREE.CylinderGeometry(0.34, 0.34, 0.9, 14), 0x7a4b22)); for (const y of [-0.3, 0.3]) { const r = M2(new THREE.TorusGeometry(0.35, 0.025, 4, 16), 0x3b3631, 0.5); r.rotation.x = Math.PI / 2; r.position.y = y; obj.add(r); } }
+    else if (kind === 'crate') { obj = new THREE.Group(); obj.add(M2(new THREE.BoxGeometry(0.75, 0.75, 0.75), 0x8a5a2b)); const st = M2(new THREE.BoxGeometry(0.78, 0.1, 0.1), 0x5a3a1a); st.rotation.z = 0.78; obj.add(st); }
+    else if (kind === 'rock') obj = M2(new THREE.DodecahedronGeometry(0.38, 0), 0x8a8078);
+    else if (kind === 'log') { obj = M2(new THREE.CylinderGeometry(0.16, 0.18, 1.5, 10), 0x6a4422); obj.rotation.z = Math.PI / 2; const o = new THREE.Group(); o.add(obj); obj = o; }
+    else { obj = new THREE.Group(); const b = M2(new THREE.SphereGeometry(0.3, 14, 10), 0xb5653a); b.scale.y = 1.25; obj.add(b); const n = M2(new THREE.CylinderGeometry(0.08, 0.12, 0.25, 10), 0xb5653a); n.position.y = 0.42; obj.add(n); }
+    obj.traverse(o => { if (o.isMesh) o.castShadow = true; });
+    const pr = { kind, obj, pos: new THREE.Vector3(x, 0.4, z), vel: new THREE.Vector3(), spin: new THREE.Vector3(), flying: false, dmg: { barrel: 24, crate: 22, rock: 30, log: 34, amphora: 20 }[kind], r: kind === 'log' ? 0.6 : 0.45 };
+    obj.position.copy(pr.pos); this.scene.add(obj); this.props.push(pr); return pr;
+  }
+  throwHeld() {
+    const p = this.p, pr = this.held; if (!pr) return;
+    const fx = -Math.sin(p.yaw) * Math.cos(p.pitch), fy = Math.sin(p.pitch), fz = -Math.cos(p.yaw) * Math.cos(p.pitch);
+    pr.pos.set(p.pos.x + fx * 0.8, p.pos.y + 1.45, p.pos.z + fz * 0.8); pr.vel.set(fx * 19, fy * 19 + 3.2, fz * 19); pr.spin.set(R(-8, 8), R(-6, 6), R(-8, 8));
+    pr.flying = true; pr.owner = Net.id || 'me'; pr.obj.visible = true; this.held = null; this.vm.setHeld(null); Snd.play('throw'); Snd.play('swingH', 0.6);
+  }
+  throwWeapon() {
+    const p = this.p; if (p.weapon === 'fists') return;
+    const kind = p.weapon, obj = buildWeapon(kind); obj.traverse(o => { if (o.isMesh) o.castShadow = true; }); this.scene.add(obj);
+    const pr = { kind: 'w:' + kind, obj, pos: new THREE.Vector3(), vel: new THREE.Vector3(), spin: new THREE.Vector3(14, 0, 0), flying: true, dmg: WEAPONS[kind].dmg * 2.2 * (p.dmgMul || 1), r: 0.5, weapon: kind, owner: Net.id || 'me' };
+    const fx = -Math.sin(p.yaw) * Math.cos(p.pitch), fy = Math.sin(p.pitch), fz = -Math.cos(p.yaw) * Math.cos(p.pitch);
+    pr.pos.set(p.pos.x + fx * 0.8, p.pos.y + 1.45, p.pos.z + fz * 0.8); pr.vel.set(fx * 22, fy * 22 + 2, fz * 22); obj.rotation.y = p.yaw;
+    this.props.push(pr); p.weapon = 'fists'; this.applyLoadout(); Snd.play('throw'); this.ui.toast('Weapon thrown! Press ' + (isTouch ? 'USE' : 'E') + ' near it to pick it up');
+  }
+  updateProps(dt) {
+    const p = this.p; this.nearProp = null; let bd = 2.0;
+    for (const pr of this.props || []) {
+      if (pr === this.held) continue;
+      if (pr.flying) {
+        pr.vel.y -= 16 * dt; pr.pos.addScaledVector(pr.vel, dt); pr.obj.rotation.x += pr.spin.x * dt; pr.obj.rotation.y += pr.spin.y * dt; pr.obj.rotation.z += pr.spin.z * dt;
+        const sp = pr.vel.length();
+        if (sp > 5 && pr.dmg) for (const e of this.enemies.values()) {
+          if (e.state === 'dead' || e._hitBy === pr) continue;
+          if (Math.hypot(e.pos.x - pr.pos.x, e.pos.z - pr.pos.z) < e.radius + pr.r && pr.pos.y < 2.1 * e.def.sc) {
+            e._hitBy = pr; const l = Math.hypot(pr.vel.x, pr.vel.z) || 1; const dmg = pr.dmg * Math.min(1.2, sp / 16);
+            this.damageEnemy(e, dmg, pr.owner, { dx: pr.vel.x / l, dz: pr.vel.z / l, kb: pr.weapon ? 6 : 11, heavy: true });
+            this.ui.dmgNum(e.pos, 1.9, Math.round(dmg), false, true); Snd.play('hitH'); this.hitstop = 0.06; this.shake = Math.max(this.shake, 0.25);
+            pr.vel.multiplyScalar(pr.weapon ? 0.15 : -0.3); if (pr.kind === 'crate' || pr.kind === 'amphora') { pr.broken = true; }
+          }
+        }
+        if (pr.pos.y < pr.r * 0.8) { pr.pos.y = pr.r * 0.8; if (Math.abs(pr.vel.y) > 3) { pr.vel.y *= -0.3; this.fx.burst('dust', pr.pos.x, 0, pr.pos.z, 0, 0, 0.5); Snd.play('step', 3); if (pr.kind === 'crate' || pr.kind === 'amphora') pr.broken = true; } else pr.vel.y = 0; pr.vel.x *= 0.8; pr.vel.z *= 0.8; pr.spin.multiplyScalar(0.6); }
+        const before = pr.pos.clone(); this.world.collide(pr.pos, pr.r); if (before.distanceToSquared(pr.pos) > 1e-4) { pr.vel.x *= -0.4; pr.vel.z *= -0.4; }
+        if (pr.vel.lengthSq() < 0.2 && pr.pos.y <= pr.r * 0.81) { pr.flying = false; pr.spin.set(0, 0, 0); for (const e of this.enemies.values()) if (e._hitBy === pr) e._hitBy = null; }
+        pr.obj.position.copy(pr.pos);
+        if (pr.broken) { this.fx.burst('dust', pr.pos.x, pr.pos.y, pr.pos.z, 0, 0, 1.2); for (let i = 0; i < 10; i++) this.fx.emit({ x: pr.pos.x, y: pr.pos.y, z: pr.pos.z, vx: R(-4, 4), vy: R(1, 5), vz: R(-4, 4), life: R(.6, 1.2), size: R(.08, .16), r: pr.kind === 'crate' ? .55 : .7, gg: pr.kind === 'crate' ? .35 : .4, b: .2, g: 12 }); Snd.play('hit', 0.6); this.scene.remove(pr.obj); pr.dead = true; }
+      }
+      if (!pr.flying && !pr.dead) { const d = Math.hypot(pr.pos.x - p.pos.x, pr.pos.z - p.pos.z); if (d < bd) { bd = d; this.nearProp = pr; } }
+    }
+    this.props = (this.props || []).filter(pr => !pr.dead);
+    if (this.props.filter(pr => !pr.weapon).length < 5 && Math.random() < dt * 0.2) { const a = R(0, 6.28), d = R(6, 18); this.addProp(pick(['barrel', 'crate', 'rock', 'log', 'amphora']), Math.cos(a) * d, Math.sin(a) * d); }
+  }
+  tryUse() {
+    if (this.held) { this.throwHeld(); return; }
+    if (this.nearProp) { const pr = this.nearProp; if (pr.weapon) { this.p.weapon = pr.weapon; this.applyLoadout(); this.scene.remove(pr.obj); pr.dead = true; Snd.play('buy'); this.ui.toast('Picked up ' + WEAPONS[pr.weapon].n); return; } this.held = pr; pr.obj.visible = false; this.vm.setHeld(pr.kind); Snd.play('jump'); return; } if (this.nearWeapon) { const d = this.nearWeapon; if (this.online && !this.isHost) Net.send('host', { k: 'pickreq', id: d.id }); else this.grantDrop(d.id, Net.id || 'me'); } }
   attackTargets() {
     const out = [];
     for (const e of this.enemies.values()) if (e.state !== 'dead' && e.state !== 'spawn' || (e.state === 'spawn' && e.t > 0.6)) if (e.state !== 'dead') out.push({ kind: 'e', o: e, pos: e.pos, r: e.radius, h: 1.75 * e.def.sc, blocking: e.blocking, yaw: e.yaw });
@@ -620,7 +732,7 @@ export class Game {
   }
   playerStrike() {
     const p = this.p, w = WEAPONS[p.weapon];
-    if (save.settings.autoAim) { let best = null, ba = 0.6; for (const t of this.attackTargets()) { const d = Math.hypot(t.pos.x - p.pos.x, t.pos.z - p.pos.z); if (d > w.reach + 1.2) continue; const a = angDiff(Math.atan2(-Math.sin(p.yaw), -Math.cos(p.yaw)), Math.atan2(t.pos.x - p.pos.x, t.pos.z - p.pos.z)); if (Math.abs(a) < ba) { ba = Math.abs(a); best = t; } } if (best) p.yaw = Math.atan2(-(best.pos.x - p.pos.x), -(best.pos.z - p.pos.z)); }
+
     const heavyMul = p.heavy ? 1.6 + p.charge * 0.9 : 1;
     const cost = w.st * (p.heavy ? 1.8 : 1); p.st = Math.max(0, p.st - cost);
     Snd.play(p.heavy || w.twoHand ? 'swingH' : 'swing');
@@ -881,7 +993,8 @@ export class Game {
       }
       case 'look': { const r = this.ensureRemote(from, d.look, d.name); r.look = d.look; r.name = d.name; r.model = this.makeRemoteModel(r); break; }
       case 'espawn': if (!this.isHost) { const e = this.spawnEnemy(d.type, d.lvl, new THREE.Vector3(d.x, 0, d.z), { id: d.id, look: d.look, name: d.name, state: d.st, remote: true, duel: d.duel }); } break;
-      case 'es': if (!this.isHost) for (const a of d.e) { const e = this.enemies.get(a[0]); if (!e || e.state === 'dead') continue; e.tpos.set(a[1], 0, a[2]); e.tyaw = a[3]; const s = STATES[a[4]]; if (s !== e.state) { e.state = s; e.t = 0; } e.k = a[5]; e.hp = a[6]; e.blocking = s === 'block'; } break;
+      case 'rag': if (!this.isHost) { const e = this.enemies.get(d.id); if (e) { e.rag = { vx: d.vx, vz: d.vz, vy: d.vy, y: 0.05, spin: d.sp, tilt: 0, phase: 'fly', t: 0, dead: e.state === 'dead', ax: 0, az: 0, bounces: 0 }; const l = Math.hypot(d.vx, d.vz) || 1; e.rag.ax = d.vz / l; e.rag.az = -d.vx / l; } } break;
+      case 'es': if (!this.isHost) for (const a of d.e) { const e = this.enemies.get(a[0]); if (!e || e.state === 'dead' || e.rag) continue; e.tpos.set(a[1], 0, a[2]); e.tyaw = a[3]; const s = STATES[a[4]]; if (s !== e.state) { e.state = s; e.t = 0; } e.k = a[5]; e.hp = a[6]; e.blocking = s === 'block'; } break;
       case 'edie': if (!this.isHost) { const e = this.enemies.get(d.id); if (e && e.state !== 'dead') { e.hp = 0; this.setE(e, 'dead'); e.deadT = 0; e.model.fallDir = d.fd; e.model.fallSide = d.fs; e.vel.set(d.dx * 3, 0, d.dz * 3); Snd.play('die', this.vol(e.pos)); this.world.excite = Math.min(1, this.world.excite + 0.3); this.onEnemyDeath(e, d.by); } } break;
       case 'wave': if (!this.isHost) { const prev = this.phase; if (d.n !== this.wave && d.phase === 'intro') { this.ui.banner('WAVE ' + d.n, d.n % 5 === 0 ? 'A CHAMPION ENTERS THE ARENA' : 'SURVIVE!'); Snd.play('horn'); } this.wave = d.n; this.waveKilled = d.killed; this.waveTotal = d.total; this.phase = d.phase; if (d.phase === 'clear' && prev !== 'clear') { this.ui.banner('WAVE ' + d.n + ' CLEARED', 'The crowd roars!'); Snd.play('cheer'); this.stats.waves = d.n; this.onWaveClear(); } if (d.phase === 'shop' && prev !== 'shop') { this.phaseT = 0; this.ui.openShop(d.n); if (d.n % 8 === 0) this.ui.skillPick(); } if (d.phase !== 'shop' && prev === 'shop') this.ui.closeShop(); } break;
       case 'ready': if (this.isHost) { this._ready = (this._ready || new Set()); this._ready.add(from); } break;
@@ -931,8 +1044,8 @@ export class Game {
     if (this.phase === 'fight' && !this.paused) { save.play.secs = (save.play.secs || 0) + dt; }
     if (this.phase !== 'intro' || this.mode === 'survival') this.updateEnemies(dt);
     // client-side enemy interpolation
-    if (!this.isHost) for (const e of this.enemies.values()) if (e.state !== 'dead') { e.pos.x += (e.tpos.x - e.pos.x) * Math.min(1, dt * 12); e.pos.z += (e.tpos.z - e.pos.z) * Math.min(1, dt * 12); e.yaw += angDiff(e.yaw, e.tyaw) * Math.min(1, dt * 12); }
-    this.updateProjs(dt); this.updateDrops(dt);
+    if (!this.isHost) for (const e of this.enemies.values()) if (e.state !== 'dead' && !e.rag) { e.pos.x += (e.tpos.x - e.pos.x) * Math.min(1, dt * 12); e.pos.z += (e.tpos.z - e.pos.z) * Math.min(1, dt * 12); e.yaw += angDiff(e.yaw, e.tyaw) * Math.min(1, dt * 12); }
+    this.updateProjs(dt); this.updateDrops(dt); this.updateProps(dt);
     // remotes
     for (const r of this.remotes.values()) {
       r.pos.lerp(r.tpos, Math.min(1, dt * 14)); r.yaw += angDiff(r.yaw, r.tyaw) * Math.min(1, dt * 14);
@@ -945,10 +1058,12 @@ export class Game {
       const mdx = e.pos.x - (e._px ?? e.pos.x), mdz = e.pos.z - (e._pz ?? e.pos.z); e._px = e.pos.x; e._pz = e.pos.z;
       const vel = dt > 0 ? Math.hypot(mdx, mdz) / dt : 0; e._vs = (e._vs || 0) + (vel - (e._vs || 0)) * Math.min(1, dt * 10);
       if (vel > 0.3) e._mr = angDiff(e.yaw, Math.atan2(mdx, mdz));
-      e.model.root.position.copy(e.pos); e.model.root.rotation.y = e.yaw;
+      e.model.root.position.copy(e.pos); e.model.root.rotation.set(0, e.yaw, 0);
+      if (e.rag) { e.model.root.position.y = e.rag.y; if (e.rag.phase === 'fly' || e.rag.phase === 'slide') { const q = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(e.rag.ax, 0, e.rag.az), e.rag.tilt); e.model.root.quaternion.premultiply(q); } }
       const st = e.state; e.flash = Math.max(0, (e.flash || 0) - dt * 5);
       const a = { speed: st === 'dead' ? 0 : e._vs, moveRel: e._mr || 0, hitFlash: e.flash, combat: st !== 'spawn' && st !== 'cheer', dead: st === 'dead', kind: WEAPONS[e.def.w].kind, blocking: e.blocking };
-      if (st === 'wind') { a.state = 'wind'; a.k = e.k; } else if (st === 'strike') { a.state = 'strike'; a.k = e.k; } else if (st === 'recover') { a.state = 'recover'; a.k = e.k; }
+      if (e.rag) { a.state = e.rag.phase === 'getup' ? 'getup' : e.rag.phase === 'lie' ? 'lie' : 'fly'; a.k = e.rag.phase === 'getup' ? e.rag.t / 0.9 : 0; a.dead = false; a.speed = 0; }
+      else if (st === 'wind') { a.state = 'wind'; a.k = e.k; } else if (st === 'strike') { a.state = 'strike'; a.k = e.k; } else if (st === 'recover') { a.state = 'recover'; a.k = e.k; }
       else if (st === 'hit') { a.state = 'hit'; a.k = e.t / 0.32; } else if (st === 'stun') a.state = 'stun'; else if (st === 'throw') { a.state = 'throw'; a.k = e.k; }
       else if (st === 'slam') { a.state = 'slam'; a.k = e.k; } else if (st === 'cheer') a.state = 'cheer'; else if (st === 'charge') { a.speed = e.k ? 12 : 0; } else if (st === 'roll') { a.state = 'roll'; a.k = e.k; }
       e.model.animate(dt, a);

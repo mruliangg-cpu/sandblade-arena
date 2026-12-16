@@ -282,7 +282,10 @@ export class Fighter3D {
     const atkClip = fists ? (this.punchAlt % 2 ? 'Punch_Cross' : 'Punch_Jab') : 'Sword_Attack';
     const imp = IMPACT[atkClip];
     const st = a.state, k = Math.max(0, Math.min(1, a.k || 0)), spd = a.speed || 0;
-    if (a.dead) { this.play('Death01', 0.12, false, 1.15); }
+    if (st === 'fly') { this.scrub('Death01', 0.35 + Math.sin(this.time * 9) * 0.05, 0.06); }
+    else if (st === 'lie') { this.scrub('Death01', this.actions.Death01.getClip().duration - 0.05, 0.15); }
+    else if (st === 'getup') { this.scrub('Death01', (1 - k) * (this.actions.Death01.getClip().duration - 0.05), 0.05); }
+    else if (a.dead) { this.play('Death01', 0.12, false, 1.15); }
     else if (st === 'wind') this.scrub(atkClip, k * imp, 0.1);
     else if (st === 'strike') this.scrub(atkClip, imp + k * 0.12);
     else if (st === 'recover') { this.scrub(atkClip, imp + 0.12 + k * (this.actions[atkClip].getClip().duration * 0.82 - imp - 0.12)); if (k > 0.97 && !this._alt) { this.punchAlt++; this._alt = true; } }
@@ -328,6 +331,7 @@ export class Fighter3D {
         if (fists) { b.upR.rotation.x -= 1.0; b.upR.rotation.z += 0.25; b.foreR.rotation.x -= 0.9; }
       } else { b.upR.rotation.x -= 0.9; b.foreR.rotation.x -= 0.8; this.weaponMount.rotation.z = 1.3; }
     } else this.weaponMount.rotation.z = 0;
+    if (st === 'fly') { const tt = this.time * 14; b.upL.rotation.x += Math.sin(tt) * 0.9; b.upR.rotation.x += Math.cos(tt * 1.1) * 0.9; b.thighL.rotation.x += Math.sin(tt * 0.9 + 1) * 0.7; b.thighR.rotation.x += Math.cos(tt * 1.2) * 0.7; b.foreL.rotation.x -= 0.6; b.foreR.rotation.x -= 0.6; }
     if (st === 'stun') { b.spine.rotation.z += Math.sin(this.time * 5) * 0.15; b.head.rotation.z += Math.sin(this.time * 5 + 1) * 0.3; }
     // cloth sway
     if (this.flapF) { this.flapF.rotation.x = -Math.min(0.9, spd * 0.06) + Math.sin(this.time * 3) * 0.04; this.flapB.rotation.x = Math.min(0.9, spd * 0.06) + Math.sin(this.time * 3 + 1) * 0.04; }

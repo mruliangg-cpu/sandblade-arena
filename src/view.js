@@ -76,6 +76,17 @@ export class ViewModel {
     this.orb.scale.setScalar(0.22); this.orb.position.set(0, 0.06, -0.08); this.orb.visible = false; this.Lh.add(this.orb);
     this.orbLight = new THREE.PointLight(0x8ab8ff, 0, 2); this.Lh.add(this.orbLight);
   }
+  setHeld(kind) {
+    if (this.heldObj) { this.root.remove(this.heldObj); this.heldObj = null; }
+    if (!kind) return;
+    const g = new THREE.Group(); let m;
+    if (kind === 'barrel') m = new THREE.Mesh(new THREE.CylinderGeometry(0.34, 0.34, 0.9, 14), mat(0x7a4b22));
+    else if (kind === 'crate') m = new THREE.Mesh(new THREE.BoxGeometry(0.75, 0.75, 0.75), mat(0x8a5a2b));
+    else if (kind === 'rock') m = new THREE.Mesh(new THREE.DodecahedronGeometry(0.38, 0), mat(0x8a8078));
+    else if (kind === 'log') { m = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.18, 1.5, 10), mat(0x6a4422)); m.rotation.z = Math.PI / 2; }
+    else { m = new THREE.Mesh(new THREE.SphereGeometry(0.3, 14, 10), mat(0xb5653a)); m.scale.y = 1.25; }
+    g.add(m); g.position.set(0, -0.28, -0.85); g.scale.setScalar(0.62); this.root.add(g); this.heldObj = g;
+  }
   resize(aspect, fov) { this.cam.aspect = aspect; this.cam.fov = Math.min(70, fov * 0.85); this.cam.updateProjectionMatrix(); }
   // st: {anim, k, combo, moving, speed, ground, blocking, charge, hurt, mana}
   update(dt, st, lookD) {
@@ -127,7 +138,8 @@ export class ViewModel {
       }
     } else if (spear) this.wm.rotation.set(-1.75, 0.05, 0.1);
     if (!spear && a !== 'wind' && a !== 'strike' && a !== 'recover') this.wm.rotation.set(-2.05, 0, 0.12);
-    if (st.blocking) {
+    if (this.heldObj) { setP(R, [0.2, -0.36, -0.62], [0.5, 0, 0.5]); setP(Lp, [-0.2, -0.36, -0.62], [0.5, 0, -0.5]); this.heldObj.position.y = -0.28 + Math.sin(t * 2) * 0.01; this.wm.visible = false; } else this.wm.visible = true;
+    if (st.blocking && !this.heldObj) {
       if (this.hasShield) { setP(Lp, [-0.1, -0.22, -0.5], [0, 0.12, 0]); R.p = [0.36, -0.36, -0.5]; }
       else if (fists) { setP(R, [0.1, -0.12, -0.36], [0.4, 0, -0.3]); setP(Lp, [-0.1, -0.12, -0.36], [0.4, 0, 0.3]); }
       else { setP(R, [0.2, -0.15, -0.45], [0, 0, 1.35]); if (heavy) setP(Lp, [-0.2, -0.16, -0.45], [0, 0, 1.35]); }
