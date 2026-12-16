@@ -18,7 +18,7 @@ export function mat(color, metal = 0, emissive = 0) {
   if (!m) {
     m = metal
       ? new THREE.MeshStandardMaterial({ color, metalness: Math.min(0.85, metal), roughness: 0.3, emissive, emissiveIntensity: emissive ? 0.8 : 0, envMapIntensity: 1.2 })
-      : new THREE.MeshToonMaterial({ color, gradientMap: toonGrad(), emissive, emissiveIntensity: emissive ? 0.8 : 0 });
+      : new THREE.MeshStandardMaterial({ color, roughness: 0.82, metalness: 0, emissive, emissiveIntensity: emissive ? 0.8 : 0, envMapIntensity: 0.6 });
     matCache.set(k, m);
   }
   return m;
@@ -33,7 +33,7 @@ export function outlineMat(w) {
     fragmentShader: 'void main(){ gl_FragColor = vec4(0.08,0.045,0.025,1.0); }',
   });
 }
-export let OUTLINES = true;
+export let OUTLINES = false;
 export const setOutlines = v => { OUTLINES = v; };
 export function addOutline(mesh, w = 0.011) {
   if (!OUTLINES || !w || !mesh.geometry.attributes.normal) return;
@@ -134,15 +134,16 @@ export function buildWeapon(key, ow = 0.008) {
 export function buildShield(key, color, ow = 0.01) {
   const g = new THREE.Group();
   if (key === 'none') return g;
+  const ds = m => { const c = m.clone(); c.side = THREE.DoubleSide; return c; };
   const convex = (r, depth) => G(`shield${r}|${depth}`, () => { const pts = [new THREE.Vector2(0, depth)]; for (let i = 1; i <= 10; i++) { const t = i / 10; pts.push(new THREE.Vector2(r * Math.sin(t * Math.PI / 2), depth * Math.cos(t * Math.PI / 2))); } pts.push(new THREE.Vector2(r * 0.97, -0.012)); const lg = new THREE.LatheGeometry(pts, 32); lg.rotateX(Math.PI / 2); return lg; });
   if (key === 'wood') {
-    M(convex(0.34, 0.07), mat(WOOD), g, 0, 0, 0, 1, 1, 1, ow);
+    M(convex(0.34, 0.07), ds(mat(WOOD)), g, 0, 0, 0, 1, 1, 1, ow);
     M(tor(0.335, 0.02, 6, 32), mat(DSTEEL, 0.6), g, 0, 0, 0.0, 1, 1, 1, 0);
     M(rbox(0.09, 0.6, 0.04, 0.02), mat(color), g, 0, 0, 0.04, 1, 1, 1, 0);
     M(sph(0.075), mat(DSTEEL, 0.75), g, 0, 0, 0.065, 1, 1, 0.6, ow);
   } else if (key === 'bronze') {
-    M(convex(0.42, 0.09), mat(BRONZE, 0.75), g, 0, 0, 0, 1, 1, 1, ow);
-    M(convex(0.3, 0.075), mat(color), g, 0, 0, 0.022, 1, 1, 1, 0);
+    M(convex(0.42, 0.09), ds(mat(BRONZE, 0.75)), g, 0, 0, 0, 1, 1, 1, ow);
+    M(convex(0.3, 0.075), ds(mat(color)), g, 0, 0, 0.022, 1, 1, 1, 0);
     M(tor(0.42, 0.024, 6, 40), mat(GOLD, 0.8), g, 0, 0, 0.0, 1, 1, 1, 0);
     M(sph(0.1), mat(GOLD, 0.8), g, 0, 0, 0.09, 1, 1, 0.6, ow);
   } else if (key === 'tower') {

@@ -2,6 +2,9 @@
 import * as THREE from 'three';
 import { Game } from './game.js';
 import { UI } from './ui.js';
+import { installLobby } from './lobby.js';
+import { ensureMeta } from './meta.js';
+installLobby(UI); ensureMeta();
 import { initInput, In, isTouch } from './input.js';
 import { save } from './data.js';
 import { Humanoid, setOutlines } from './char.js';
@@ -16,7 +19,7 @@ const renderer = new THREE.WebGLRenderer({ canvas, antialias: q >= 1, powerPrefe
 renderer.outputColorSpace = THREE.SRGBColorSpace;
 renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = 1.0;
 renderer.shadowMap.enabled = q >= 1; renderer.shadowMap.type = THREE.PCFSoftShadowMap;
-setOutlines(q >= 1 || !isTouch);
+setOutlines(false);
 const ui = new UI();
 ui.show('<div class="title">SANDBLADE</div><div class="sub">Loading the arena…</div><div class="spin"></div>', 'clear');
 await loadAssets();

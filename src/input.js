@@ -29,6 +29,8 @@ export function initInput(onPause) {
     if (c === 'KeyC' || c === 'AltLeft') { In.press('dash'); e.preventDefault(); }
     if (c === 'KeyE') In.press('use');
     if (c === 'KeyR') In.press('potion');
+    if (c === 'Digit1') In.press('sk1');
+    if (c === 'Digit2') In.press('sk2');
     if (c === 'Escape' || c === 'KeyP') onPause();
   });
   addEventListener('keyup', e => { In.keys[e.code] = false; });

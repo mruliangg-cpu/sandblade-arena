@@ -2,26 +2,37 @@
 import * as THREE from 'three';
 import { WEAPONS, SHIELDS, ARMORS, ENEMIES, LADDER, NAMES, SKINS, TUNICS, CRESTS, OUTFITS, save, persist } from './data.js';
 import { Humanoid, buildWeapon, mat } from './char.js';
-import { Fighter3D, Assets } from './fighter.js';
+import { Fighter3D, Assets, fxRoot } from './fighter.js';
 const makeModel = look => Assets.ok ? new Fighter3D(look) : new Humanoid(look);
 import { World, ARENA_R, angDiff } from './world.js';
 import { Particles, Bolts, Snd } from './fx.js';
 import { ViewModel, skinWeapon } from './view.js';
 import { In, pollInput, isTouch } from './input.js';
 import { Net } from './net.js';
+import { gearStats, gearTiers, equipped, T, ARENAS } from './meta.js';
+export const SKILLS = {
+  rush: { n: 'Bull Rush', ic: '🐂', d: 'Charge forward, flattening everyone in your path.', cd: 9 },
+  titan: { n: 'Titan Kick', ic: '🦶', d: 'A huge kick that launches a foe into the others.', cd: 7 },
+  quake: { n: 'Quake Stomp', ic: '💥', d: 'A shockwave that knocks back everyone around you.', cd: 10 },
+  whirl: { n: 'Whirlwind', ic: '🌀', d: 'Spin and slash everything nearby for 1.5s.', cd: 11 },
+  chain: { n: 'Chain Lightning', ic: '⚡', d: 'Lightning jumps between up to 5 enemies.', cd: 9 },
+  cry: { n: 'War Cry', ic: '📣', d: 'Stun nearby foes and gain +30% damage for 6s.', cd: 14 },
+  mend: { n: 'Second Wind', ic: '💚', d: 'Heal 45% of your HP over 3 seconds.', cd: 18 },
+};
 
 const R = (a, b) => a + Math.random() * (b - a);
 const pick = a => a[(Math.random() * a.length) | 0];
 const clamp = (v, a, b) => v < a ? a : v > b ? b : v;
-const STATES = ['spawn', 'chase', 'circle', 'wind', 'strike', 'recover', 'block', 'hit', 'stun', 'dead', 'throw', 'slam', 'charge', 'cheer', 'kick', 'idle'];
+const STATES = ['spawn', 'chase', 'circle', 'wind', 'strike', 'recover', 'block', 'hit', 'stun', 'dead', 'throw', 'slam', 'charge', 'cheer', 'kick', 'idle', 'roll'];
 const EYE = 1.62;
 
 export function playerLook(over = {}) {
   const o = OUTFITS.find(x => x.id === save.outfit) || OUTFITS[0];
-  return Object.assign({
+  const ew = equipped('weapon'), es = equipped('shield'), tiers = gearTiers();
+  return Object.assign({ tiers, weapon: ew ? ew.kind : 'fists', shield: es ? es.kind : 'none',
     skin: SKINS[save.skin % SKINS.length], tunic: o.tunic ?? TUNICS[save.tunic % TUNICS.length],
     crest: o.crest ?? CRESTS[save.crest % CRESTS.length], hair: o.hair ?? 0x2a1a10, armorTint: o.armorTint,
-    armor: save.armor, weapon: save.weapon, shield: save.shield, wskin: save.wskin, beard: true,
+    armor: Math.max(tiers.body, tiers.head), wskin: save.wskin, beard: true,
   }, over);
 }
 
@@ -29,7 +40,7 @@ function enemyLook(def, typeKey, lvl) {
   const tier = clamp(def.arm + Math.floor(lvl / 7), 0, 4);
   return {
     skin: pick(SKINS), tunic: def.boss ? 0x5a1e5c : pick([0x6b4a2b, 0x7a1c1c, 0x3b3b3b, 0x5b6b3a, 0x8a6a48, 0x4a3a6a]),
-    crest: def.boss ? 0xf2c14e : pick(CRESTS), hair: pick([0x1a1008, 0x3a2414, 0x6b4a2b, 0x111111, 0x8a6a48]),
+    crest: def.boss ? 0xf2c14e : pick(CRESTS), hair: pick([0x2b1b10, 0x3a2414, 0x5a3a20, 0x241a14, 0x7a5a38, 0x4a3426]),
     armor: tier, weapon: def.w, shield: def.s, scale: def.sc * R(0.96, 1.04), beard: Math.random() < 0.6,
     wskin: def.boss ? 'gilded' : 'steel', armorTint: def.boss ? 0xf0c64a : undefined,
   };
@@ -43,7 +54,7 @@ export class Game {
     this.cam = new THREE.PerspectiveCamera(save.settings.fov, 1, 0.05, 900);
     this.cam.rotation.order = 'YXZ';
     this.world = new World(this.scene, this.quality);
-    this.fx = new Particles(this.scene);
+    this.fx = new Particles(this.scene); this.scene.add(fxRoot);
     this.bolts = new Bolts(this.scene);
     this.vm = new ViewModel();
     this.enemies = new Map(); this.remotes = new Map(); this.drops = new Map(); this.projs = []; this.decals = [];
@@ -62,14 +73,15 @@ export class Game {
       hp: 100, maxHp: 100, st: 100, mana: 60, maxMana: 60, state: 'idle', t: 0, k: 0, combo: 0, comboT: 0,
       charge: 0, heavy: false, blocking: false, blockT: 9, dashT: 0, dashCD: 0, kickCD: 0, spellCD: 0, iframes: 0,
       hurt: 0, stunT: 0, dead: false, downed: false, reviveT: 0, attackHeld: false, stepT: 0, speed: 0,
-      weapon: save.weapon, shield: save.shield, armor: save.armor, potions: 0, bonusDmg: 0, bonusHp: 0, coins: 0,
+      weapon: equipped('weapon')?.kind || 'fists', shield: equipped('shield')?.kind || 'none', armor: 0, runArmor: 0, potions: 0, skills: [], buffT: 0, healT: 0, whirlT: 0, rushT: 0, bonusDmg: 0, bonusHp: 0, coins: 0,
       kills: 0, dmgDealt: 0, lastHitBy: null,
     };
   }
-  look() { const p = this.p; return playerLook({ weapon: p.weapon, shield: WEAPONS[p.weapon].twoHand ? 'none' : p.shield, armor: p.armor }); }
+  look() { const p = this.p; const o = { weapon: p.weapon, shield: WEAPONS[p.weapon].twoHand ? 'none' : p.shield }; if (p.runArmor) { o.tiers = Object.assign({}, gearTiers()); for (const k in o.tiers) o.tiers[k] = Math.max(o.tiers[k], p.runArmor); o.armor = p.runArmor; } return playerLook(o); }
   applyLoadout() {
     const p = this.p;
-    p.maxHp = 100 + ARMORS[p.armor].hp + p.bonusHp; p.hp = Math.min(p.hp, p.maxHp);
+    const gs = this.gs = gearStats(); p.armorRed = Math.min(0.65, gs.armor + (p.runArmor ? ARMORS[p.runArmor].red * 0.6 : 0)); p.dmgMul = 1 + gs.dmgPct / 100; p.dmgAdd = gs.dmg; p.spdMul = 1 + gs.speedPct / 100;
+    p.maxHp = 100 + gs.hp + (p.runArmor ? ARMORS[p.runArmor].hp : 0) + p.bonusHp; p.hp = Math.min(p.hp, p.maxHp); p.maxMana = Math.max(p.maxMana, 60 + T('arc') * 6);
     this.vm.build(this.look());
     if (this.online) Net.send('all', { k: 'look', id: Net.id, look: this.look(), name: save.name });
   }
@@ -86,6 +98,8 @@ export class Game {
     // opts: {mode:'duel'|'survival', online, ladder, diff}
     this.clearMatch();
     this.mode = opts.mode; this.opts = opts; this.online = !!opts.online; this.isHost = !this.online || Net.isHost;
+    this.setArena(opts.arena || 'sunfall', !!opts.night);
+    this.stageMode = !!opts.stage; this.weatherT = 6;
     this.running = true; this.paused = false; this.previewModel.root.visible = false;
     const p = this.p = this.newPlayer();
     this.applyLoadout(); p.hp = p.maxHp;
@@ -105,6 +119,11 @@ export class Game {
     }
     this.world.excite = 0.6;
   }
+  setArena(id, night) {
+    if (this.world && this.world.theme.id === id && this.world.night === night) return;
+    if (this.world) this.world.dispose();
+    this.world = new World(this.scene, this.quality, { id, night }); this.night = night; this.arenaId = id;
+  }
   spawnSpot(i) { const a = (i < 0 ? 0 : i) * 1.4 - 0.7; return new THREE.Vector3(Math.sin(a) * 3, 0, Math.cos(a) * 3 + 2); }
   resetDuelPositions() {
     const p = this.p; const side = this.online ? (Net.isHost ? 0 : 1) : 0;
@@ -119,7 +138,7 @@ export class Game {
     e.state = 'chase'; e.yaw = 0;
   }
   clearMatch() {
-    for (const e of this.enemies.values()) this.scene.remove(e.model.root);
+    for (const e of this.enemies.values()) { this.scene.remove(e.model.root); e.model.trail?.dispose(); }
     for (const r of this.remotes.values()) this.scene.remove(r.model.root);
     for (const d of this.drops.values()) this.scene.remove(d.obj);
     for (const pr of this.projs) this.scene.remove(pr.obj);
@@ -140,7 +159,7 @@ export class Game {
     const def = ENEMIES[type]; const id = extra.id || ('e' + this.nextId++);
     const look = extra.look || enemyLook(def, type, lvl);
     const model = makeModel(look); model.root.position.copy(pos); this.scene.add(model.root);
-    const hpMul = 1 + 0.13 * (lvl - 1), dMul = 1 + 0.075 * (lvl - 1);
+    const elite = this.night ? 1 : 0; const hpMul = (1 + 0.13 * (lvl - 1)) * (elite ? 1.35 : 1), dMul = (1 + 0.075 * (lvl - 1)) * (elite ? 1.25 : 1);
     const e = {
       id, type, def, lvl, model, look, pos: pos.clone(), vel: new THREE.Vector3(), yaw: Math.atan2(-pos.x, -pos.z),
       hp: Math.round(def.hp * hpMul), maxHp: Math.round(def.hp * hpMul), dmg: def.dmg * dMul, state: extra.state || 'spawn', t: 0, k: 0,
@@ -175,6 +194,7 @@ export class Game {
       if (e.vel.lengthSq() > 0.01) {
         e.pos.addScaledVector(e.vel, dt); e.vel.multiplyScalar(Math.pow(0.02, dt));
         const d = Math.hypot(e.pos.x, e.pos.z);
+        if (e._titan > 0) { e._titan -= dt; for (const o of this.enemies.values()) if (o !== e && o.state !== 'dead' && Math.hypot(o.pos.x - e.pos.x, o.pos.z - e.pos.z) < 1.1 && !o._tk) { o._tk = 1; this.damageEnemy(o, 16, e.lastHitBy, { dx: e.vel.x / 10, dz: e.vel.z / 10, kb: 8, stun: 1 }); } if (e._titan <= 0) for (const o of this.enemies.values()) o._tk = 0; }
         if (d > ARENA_R - e.radius - 0.05 && e.vel.length() > 5) { this.damageEnemy(e, 12, null, { wall: true }); e.vel.multiplyScalar(-0.3); this.shake = Math.max(this.shake, 0.2); }
       }
       this.world.collide(e.pos, e.radius);
@@ -203,6 +223,7 @@ export class Game {
           const range = ranged ? 9 : e.reach * 0.85;
           const canTok = tgt.att < maxTok || e.duel;
           // block reaction (duel & shield users)
+          if (!ranged && d < 3.6 && tgt.local && this.p.state === 'wind' && !e.def.heavy && Math.random() < (e.duel ? 0.5 : 0.12) * e.skill * dt * 8) { e.rollDir = Math.random() < 0.5 ? 1 : -1; this.setE(e, 'roll'); break; }
           if (!ranged && d < 4 && tgt.local && this.p.state === 'wind' && (e.def.blocks || e.duel) && Math.random() < (e.def.blocks || 0.2) * (0.4 + e.skill) * dt * 8) { this.setE(e, 'block'); break; }
           if (ranged) {
             if (d < 5) move(-dx, -dz, e.speed * 0.9);
@@ -226,6 +247,12 @@ export class Game {
               if (e.duel && Math.random() < dt * e.skill * 0.6 && tgt.local && this.p.state === 'wind') this.setE(e, 'block');
             }
           }
+          break;
+        }
+        case 'roll': {
+          e.k = e.t / 0.75; const rx = -dz * e.rollDir - dx * 0.6, rz = dx * e.rollDir - dz * 0.6; const rl = Math.hypot(rx, rz) || 1;
+          if (e.t < 0.6) { e.pos.x += rx / rl * 6.5 * dt; e.pos.z += rz / rl * 6.5 * dt; }
+          turn(4); if (e.t > 0.75) { e.atkCD = Math.min(e.atkCD, 0.2); this.setE(e, 'chase'); }
           break;
         }
         case 'block': {
@@ -334,14 +361,14 @@ export class Game {
     e.deadT += dt;
     if (e.vel.lengthSq() > 0.01) { e.pos.addScaledVector(e.vel, dt); e.vel.multiplyScalar(Math.pow(0.05, dt)); this.world.collide(e.pos, 0.3); }
     if (e.deadT > 7) e.pos.y -= dt * 0.35;
-    if (e.deadT > 10) { this.scene.remove(e.model.root); this.enemies.delete(e.id); }
+    if (e.deadT > 10) { this.scene.remove(e.model.root); e.model.trail?.dispose(); this.enemies.delete(e.id); }
   }
   // damage an enemy (host authoritative; guests send requests)
   damageEnemy(e, dmg, by, o = {}) {
     if (e.state === 'dead') return 0;
     if (!this.isHost) { Net.send('host', { k: 'hit', eid: e.id, dmg, dx: o.dx || 0, dz: o.dz || 0, kb: o.kb || 0, stun: o.stun || 0, heavy: !!o.heavy, fire: !!o.fire, wall: !!o.wall }); return dmg; }
     dmg = Math.max(1, Math.round(dmg));
-    e.hp -= dmg; e.lastHitBy = by || e.lastHitBy;
+    e.hp -= dmg; e.flash = 1; e.lastHitBy = by || e.lastHitBy;
     if (o.kb) { e.vel.x += (o.dx || 0) * o.kb; e.vel.z += (o.dz || 0) * o.kb; }
     if (o.stun) { e.stunT = Math.max(e.stunT, o.stun); this.setE(e, 'stun'); }
     else if (!e.def.boss && (o.heavy || Math.random() < 0.55) && e.state !== 'slam' && e.state !== 'charge' && e.hp > 0) this.setE(e, 'hit');
@@ -360,7 +387,7 @@ export class Game {
   }
   onEnemyDeath(e, by) {
     const me = by === (Net.id || 'me') || (!this.online && by);
-    if (me) { this.p.kills++; this.stats.kills++; const c = Math.round(e.def.gold * (1 + e.lvl * 0.06)); this.p.coins += c; this.stats.coinsEarned += c; this.ui.kill(e.name, c); }
+    if (me) { this.p.kills++; this.stats.kills++; const c = Math.round(e.def.gold * (1 + e.lvl * 0.06) * (this.night ? 1.4 : 1) * (1 + T('grd') * 0.05)); this.p.coins += c; this.stats.coinsEarned += c; this.ui.kill(e.name, c); }
     if (this.mode === 'survival') {
       this.waveKilled++;
       if (this.isHost) {
@@ -422,13 +449,42 @@ export class Game {
   removeDrop(id) { const d = this.drops.get(id); if (d) { this.scene.remove(d.obj); this.drops.delete(id); } }
   // ---------------- hazards & warnings ----------------
   hazardCheck(pos, fn, who) {
+    who.slowT = Math.max(0, (who.slowT || 0) - 1 / 60); who.icy = false;
     for (const h of this.world.hazards) {
-      if (!h.active) continue;
-      if (Math.abs(pos.x - h.x) < h.r && Math.abs(pos.z - h.z) < h.r) {
+      const inside = h.shape === 'box' ? Math.abs(pos.x - h.x) < h.r && Math.abs(pos.z - h.z) < h.r : Math.hypot(pos.x - h.x, pos.z - h.z) < h.r;
+      if (!inside) continue;
+      if (h.type === 'ice') { who.icy = true; continue; }
+      if (h.type === 'bog') { who.slowT = 0.3; }
+      if (h.type === 'fire' && !h.active) continue;
+      if (h.type === 'fire' || h.type === 'lava' || h.type === 'bog') {
         who._burn = (who._burn || 0) - (1 / 60);
-        if (who._burn <= 0) { who._burn = 0.45; fn(9); }
+        if (who._burn <= 0) { who._burn = 0.45; fn(h.type === 'lava' ? 14 : h.type === 'bog' ? 4 : 9); if (h.type === 'lava') this.fx.burst('fire', pos.x, 0, pos.z, 0, 0, 0.15); }
       }
     }
+  }
+  // arena weather: wind gusts (Salt Flats) and lightning strikes (Storm Citadel)
+  updateWeather(dt) {
+    if (!this.isHost || this.phase !== 'fight') return;
+    const id = this.arenaId; if (id !== 'salt' && id !== 'storm') return;
+    this.weatherT -= dt;
+    if (id === 'salt') {
+      if (this.gust) { this.gust.t -= dt; const g = this.gust; for (const e of this.enemies.values()) if (e.state !== 'dead') { e.pos.x += g.x * 3.2 * dt; e.pos.z += g.z * 3.2 * dt; } if (!this.online || true) { this.p.vel.x += g.x * 9 * dt; this.p.vel.z += g.z * 9 * dt; } if (g.t <= 0) this.gust = null; if (Math.random() < 0.5) this.fx.burst('dust', this.p.pos.x + R(-6, 6), 0.3, this.p.pos.z + R(-6, 6), 0, 0, 0.4); }
+      if (this.weatherT <= 0) { this.weatherT = R(9, 14); const a = R(0, 6.28); this.gust = { x: Math.cos(a), z: Math.sin(a), t: 2.2 }; this.ui.toast('🌬️ Wind gust!'); Snd.play('throw', 0.8); if (this.online) Net.send('all', { k: 'gust', x: this.gust.x, z: this.gust.z }); }
+    }
+    if (id === 'storm' && this.weatherT <= 0) {
+      this.weatherT = R(2.5, 4.5);
+      const T2 = this.targets(); const t = T2.length ? pick(T2) : null; if (!t) return;
+      const x = t.pos.x + R(-3, 3), z = t.pos.z + R(-3, 3); this.addWarn(x, z, 2.4, 1.3);
+      if (this.online) Net.send('all', { k: 'strike', x, z });
+      setTimeout(() => this.lightning(x, z, true), 1300);
+    }
+  }
+  lightning(x, z, auth) {
+    if (!this.running) return;
+    this.bolts.add(new THREE.Vector3(x + R(-1, 1), 30, z + R(-1, 1)), new THREE.Vector3(x, 0.1, z), 0.35); this.bolts.add(new THREE.Vector3(x, 30, z), new THREE.Vector3(x, 0.1, z), 0.3);
+    this.fx.burst('zap', x, 0.4, z, 0, 0, 1.5); Snd.play('zap', this.vol({ x, z })); this.shake = Math.max(this.shake, 0.3 * this.vol({ x, z }));
+    if (Math.hypot(this.p.pos.x - x, this.p.pos.z - z) < 2.4) this.damagePlayer(22, null, { unblockable: true, stun: 0.6 });
+    if (auth) for (const e of this.enemies.values()) if (e.state !== 'dead' && Math.hypot(e.pos.x - x, e.pos.z - z) < 2.4) this.damageEnemy(e, 30, null, { stun: 1 });
   }
   addWarn(x, z, r, life) {
     const m = new THREE.Mesh(new THREE.RingGeometry(r * 0.1, r, 32), new THREE.MeshBasicMaterial({ color: 0xff3020, transparent: true, opacity: 0.35, depthWrite: false, side: THREE.DoubleSide }));
@@ -443,12 +499,16 @@ export class Game {
     p.yaw -= lx; p.pitch = clamp(p.pitch - ly, -1.3, 1.25);
     p.t += dt; p.blockT += dt; p.iframes -= dt; p.dashCD -= dt; p.kickCD -= dt; p.spellCD -= dt; p.hurt = Math.max(0, p.hurt - dt * 3); p.comboT -= dt;
     if (p.stunT > 0) p.stunT -= dt;
+    for (const sk of p.skills) sk.cd = Math.max(0, sk.cd - dt); p.buffT -= dt;
+    if (p.healT > 0) { p.healT -= dt; p.hp = Math.min(p.maxHp, p.hp + p.maxHp * 0.15 * dt); }
+    if (p.whirlT > 0) { p.whirlT -= dt; p.yaw += dt * 9; this._wt = (this._wt || 0) - dt; if (this._wt <= 0) { this._wt = 0.25; this.aoe(2.6, 10, 5, 0, 'hit'); Snd.play('swing'); } }
+    if (p.rushT > 0) { p.rushT -= dt; p.vel.x = -Math.sin(p.yaw) * 15; p.vel.z = -Math.cos(p.yaw) * 15; p.iframes = 0.1; for (const e of this.enemies.values()) if (e.state !== 'dead' && !e._rushed && Math.hypot(e.pos.x - p.pos.x, e.pos.z - p.pos.z) < 1.6) { e._rushed = true; const dx = e.pos.x - p.pos.x, dz = e.pos.z - p.pos.z, l = Math.hypot(dx, dz) || 1; this.damageEnemy(e, 18 * (p.dmgMul || 1), Net.id || 'me', { dx: dx / l, dz: dz / l, kb: 12, stun: 1.2 }); this.ui.dmgNum(e.pos, 1.9, 18, false, true); Snd.play('hitH'); this.shake = 0.35; } if (p.rushT <= 0) for (const e of this.enemies.values()) e._rushed = false; }
     const w = WEAPONS[p.weapon], sh = SHIELDS[WEAPONS[p.weapon].twoHand ? 'none' : p.shield];
     const atkHeld = In.attack || In.padAttack, blkHeld = In.block || In.padBlock;
     const atkPressed = atkHeld && !p.attackHeld; p.attackHeld = atkHeld;
     // regen
     const busy = p.state !== 'idle';
-    p.st = Math.min(100, p.st + dt * (p.blocking ? 8 : busy ? 10 : 26));
+    p.st = Math.min(100, p.st + dt * (p.blocking ? 8 : busy ? 10 : 26) * (1 + T('end') * 0.06));
     p.mana = Math.min(p.maxMana, p.mana + dt * 2.2);
     // ----- state machine -----
     if (p.dead) { p.state = 'dead'; }
@@ -474,6 +534,7 @@ export class Game {
       }
       if (In.take('potion') && p.potions > 0 && p.hp < p.maxHp) { p.potions--; p.hp = Math.min(p.maxHp, p.hp + 50); Snd.play('heal'); this.fx.burst('heal', p.pos.x, 0, p.pos.z); this.ui.toast('+50 HP'); }
       if (In.take('use')) this.tryUse();
+      for (let i = 0; i < 2; i++) if (In.take('sk' + (i + 1)) && p.skills[i] && p.skills[i].cd <= 0 && p.state === 'idle') this.useSkill(i);
     }
     const wind = w.cd * 0.34, strike = 0.1, rec = w.cd * 0.56;
     switch (p.state) {
@@ -495,13 +556,13 @@ export class Game {
     let mx = In.mx, my = In.my; const ml = Math.hypot(mx, my); if (ml > 1) { mx /= ml; my /= ml; }
     if (!canAct) { mx *= p.downed ? 0.25 : 0; my *= p.downed ? 0.25 : 0; }
     const sprint = In.sprint && my > 0.3 && p.st > 5 && !p.blocking && p.state === 'idle';
-    let sp = (sprint ? 7.4 : 5.0) * sh.speed * (p.blocking ? 0.45 : 1) * (p.state === 'wind' || p.state === 'cast' ? 0.55 : p.state === 'strike' || p.state === 'kick' ? 0.3 : 1);
+    let sp = (sprint ? 7.4 : 5.0) * sh.speed * (p.spdMul || 1) * (p.slowT > 0 ? 0.55 : 1) * (p.blocking ? 0.45 : 1) * (p.state === 'wind' || p.state === 'cast' ? 0.55 : p.state === 'strike' || p.state === 'kick' ? 0.3 : 1);
     if (isTouch && ml > 0.95 && p.state === 'idle' && !p.blocking) sp *= 1.18;
     if (sprint && ml > 0.1) p.st -= dt * 14;
     const f = [-Math.sin(p.yaw), -Math.cos(p.yaw)], r = [Math.cos(p.yaw), -Math.sin(p.yaw)];
     let vx = (f[0] * my + r[0] * mx) * sp, vz = (f[1] * my + r[1] * mx) * sp;
     if (p.dashT > 0) { p.dashT -= dt; vx = p.dashDir[0] * 15; vz = p.dashDir[1] * 15; }
-    const a = p.ground ? 14 : 3;
+    const a = p.ground ? (p.icy ? 2.2 : 14) : 3;
     p.vel.x += (vx - p.vel.x) * Math.min(1, dt * a); p.vel.z += (vz - p.vel.z) * Math.min(1, dt * a);
     if (canAct && In.take('jump') && p.ground && p.st >= 8) { p.vel.y = 5.6; p.ground = false; p.st -= 8; Snd.play('jump'); }
     p.vel.y -= 18 * dt; p.pos.addScaledVector(p.vel, dt);
@@ -524,6 +585,32 @@ export class Game {
       else p.reviveT = 0;
     }
   }
+  aoe(r, dmg, kb, stun, fx, cone) {
+    const p = this.p; let n = 0;
+    for (const t of this.attackTargets()) {
+      const dx = t.pos.x - p.pos.x, dz = t.pos.z - p.pos.z, d = Math.hypot(dx, dz); if (d > r + t.r) continue;
+      const nx = dx / (d || 1), nz = dz / (d || 1); n++;
+      const dd = dmg * (p.dmgMul || 1) * (p.buffT > 0 ? 1.3 : 1);
+      if (t.kind === 'e') { this.damageEnemy(t.o, dd, Net.id || 'me', { dx: nx, dz: nz, kb, stun, heavy: true }); this.ui.dmgNum(t.pos, t.h, Math.round(dd), false, true); }
+      else Net.send(t.o.id, { k: 'phit', dmg: dd, dx: nx, dz: nz, kb, stun, from: Net.id });
+      this.fx.burst(fx, t.pos.x, 1.2, t.pos.z, nx, nz);
+    }
+    return n;
+  }
+  useSkill(i) {
+    const p = this.p, sk = p.skills[i], S = SKILLS[sk.id]; sk.cd = S.cd;
+    const fx = -Math.sin(p.yaw), fz = -Math.cos(p.yaw);
+    switch (sk.id) {
+      case 'rush': p.rushT = 0.55; Snd.play('swingH'); this.fx.burst('dust', p.pos.x, 0, p.pos.z, 0, 0, 1.5); break;
+      case 'titan': { p.state = 'kick'; p.t = 0; p.kickHit = true; let best = null, bd = 3.2; for (const t of this.attackTargets()) { const d = Math.hypot(t.pos.x - p.pos.x, t.pos.z - p.pos.z); if (d < bd && Math.abs(angDiff(Math.atan2(fx, fz), Math.atan2(t.pos.x - p.pos.x, t.pos.z - p.pos.z))) < 0.9) { bd = d; best = t; } }
+        if (best) { const nx = (best.pos.x - p.pos.x) / bd, nz = (best.pos.z - p.pos.z) / bd; if (best.kind === 'e') { this.damageEnemy(best.o, 28 * (p.dmgMul || 1), Net.id || 'me', { dx: nx, dz: nz, kb: 24, stun: 1.6, heavy: true }); best.o._titan = 1.2; } else Net.send(best.o.id, { k: 'phit', dmg: 28, dx: nx, dz: nz, kb: 20, stun: 1, from: Net.id }); Snd.play('hitH'); this.shake = 0.45; this.hitstop = 0.1; this.ui.popText(best.pos, 'TITAN KICK!', '#ffd56a'); } break; }
+      case 'quake': this.aoe(4.2, 22, 10, 1.0, 'dust'); this.fx.burst('dust', p.pos.x, 0, p.pos.z, 0, 0, 4); Snd.play('hitH'); this.shake = 0.6; this.addWarn(p.pos.x, p.pos.z, 4.2, 0.35); break;
+      case 'whirl': p.whirlT = 1.5; this._wt = 0; break;
+      case 'chain': { const eye = new THREE.Vector3(p.pos.x, 1.4, p.pos.z); let from = eye, hit = new Set(); for (let j = 0; j < 5; j++) { let best = null, bd = j ? 6 : 9; for (const e of this.enemies.values()) { if (e.state === 'dead' || hit.has(e)) continue; const d = from.distanceTo(new THREE.Vector3(e.pos.x, 1.4, e.pos.z)); if (d < bd) { bd = d; best = e; } } if (!best) break; hit.add(best); const to = new THREE.Vector3(best.pos.x, 1.3, best.pos.z); this.bolts.add(from, to, 0.35); this.damageEnemy(best, 20 * (p.dmgMul || 1), Net.id || 'me', { stun: 0.8 }); this.ui.dmgNum(best.pos, 1.9, 20, false, true); this.fx.burst('zap', to.x, 1.3, to.z, 0, 0); from = to; } Snd.play('zap'); break; }
+      case 'cry': this.aoe(5, 4, 3, 1.8, 'spark'); p.buffT = 6; Snd.play('horn'); this.ui.popText(p.pos.clone().add(new THREE.Vector3(fx * 2, 0, fz * 2)), 'WAR CRY!', '#ff8a3d'); break;
+      case 'mend': p.healT = 3; Snd.play('heal'); this.fx.burst('heal', p.pos.x, 0, p.pos.z); break;
+    }
+  }
   tryUse() { if (this.nearWeapon) { const d = this.nearWeapon; if (this.online && !this.isHost) Net.send('host', { k: 'pickreq', id: d.id }); else this.grantDrop(d.id, Net.id || 'me'); } }
   attackTargets() {
     const out = [];
@@ -533,6 +620,7 @@ export class Game {
   }
   playerStrike() {
     const p = this.p, w = WEAPONS[p.weapon];
+    if (save.settings.autoAim) { let best = null, ba = 0.6; for (const t of this.attackTargets()) { const d = Math.hypot(t.pos.x - p.pos.x, t.pos.z - p.pos.z); if (d > w.reach + 1.2) continue; const a = angDiff(Math.atan2(-Math.sin(p.yaw), -Math.cos(p.yaw)), Math.atan2(t.pos.x - p.pos.x, t.pos.z - p.pos.z)); if (Math.abs(a) < ba) { ba = Math.abs(a); best = t; } } if (best) p.yaw = Math.atan2(-(best.pos.x - p.pos.x), -(best.pos.z - p.pos.z)); }
     const heavyMul = p.heavy ? 1.6 + p.charge * 0.9 : 1;
     const cost = w.st * (p.heavy ? 1.8 : 1); p.st = Math.max(0, p.st - cost);
     Snd.play(p.heavy || w.twoHand ? 'swingH' : 'swing');
@@ -556,7 +644,7 @@ export class Game {
       // headshot: compare aim pitch to head
       const headY = t.h * 0.93, aimPitch = Math.atan2(headY - (p.pos.y + EYE), h.d);
       const head = Math.abs(aimPitch - p.pitch) < 0.16 && h.ang < 0.3;
-      let dmg = w.dmg * (1 + p.bonusDmg) * heavyMul * (p.combo === 2 ? 1.3 : 1) * (head ? 1.5 : 1) * R(0.92, 1.08);
+      let dmg = (w.dmg + (p.dmgAdd || 0)) * (p.dmgMul || 1) * (1 + p.bonusDmg) * (p.buffT > 0 ? 1.3 : 1) * heavyMul * (p.combo === 2 ? 1.3 : 1) * (head ? 1.5 + T('crt') * 0.05 : 1) * R(0.92, 1.08);
       // blocked?
       const facing = Math.abs(angDiff(t.yaw, Math.atan2(-h.dx, -h.dz))) < 1.2;
       if (t.blocking && facing && !(p.heavy && w.twoHand)) {
@@ -585,7 +673,7 @@ export class Game {
     }
     if (any) { this.hitstop = p.heavy ? 0.09 : 0.05; this.shake = Math.max(this.shake, p.heavy ? 0.35 : 0.14); this.ui.hitMarker(); this.world.excite = Math.min(1, this.world.excite + 0.05); }
   }
-  predictEnemyHit(e, dmg) { e.hp = Math.max(1, e.hp - Math.round(dmg)); }
+  predictEnemyHit(e, dmg) { e.hp = Math.max(1, e.hp - Math.round(dmg)); e.flash = 1; }
   playerKick() {
     const p = this.p; Snd.play('swing', 0.7);
     const fx = -Math.sin(p.yaw), fz = -Math.cos(p.yaw);
@@ -641,7 +729,7 @@ export class Game {
         else { dmg *= 1 - sh.block; this.shake = Math.max(this.shake, 0.12); p.vel.x += dx * 2; p.vel.z += dz * 2; }
       }
     }
-    dmg *= 1 - ARMORS[p.armor].red;
+    dmg *= 1 - (p.armorRed || 0);
     dmg = Math.max(1, Math.round(dmg));
     p.hp -= dmg; p.hurt = 1; this.shake = Math.max(this.shake, 0.3); Snd.play('hurt');
     if (o.kb && from) { p.vel.x += dx * o.kb * 0.6; p.vel.z += dz * o.kb * 0.6; }
@@ -700,7 +788,11 @@ export class Game {
       }
       if (this._lastWaveSend === undefined || this.phaseT - this._lastWaveSend > 1) { this._lastWaveSend = this.phaseT; this.broadcastWave(); }
     }
-    if (this.phase === 'clear' && this.phaseT > 2.5) { this.phase = 'shop'; this.phaseT = 0; this.broadcastWave(); this.ui.openShop(this.wave); }
+    if (this.phase === 'clear' && this.phaseT > 2.5) {
+      if (this.stageWon && !this.online) { this.phase = 'over'; this.finish({ mode: 'survival', wave: this.wave + 1, stageClear: true }); return; }
+      this.phase = 'shop'; this.phaseT = 0; this.broadcastWave(); this.ui.openShop(this.wave);
+      if (this.pendingSkill) { this.pendingSkill = false; this.ui.skillPick(); }
+    }
     if (this.phase === 'shop') {
       const limit = this.online ? 25 : 1e9;
       if (this.phaseT > limit || this._shopDone) { this._shopDone = false; this.ui.closeShop(); this.nextWave(); }
@@ -708,10 +800,14 @@ export class Game {
   }
   onWaveClear() {
     const p = this.p;
+    save.play.secs = save.play.secs; 
+    if (this.stageMode && this.wave >= (ARENAS.find(a => a.id === this.arenaId)?.waves || 15)) { this.stageWon = true; }
+    if (this.wave % 8 === 0) this.pendingSkill = true;
     if (p.downed || (p.dead && this.online)) { p.downed = false; p.dead = false; p.hp = Math.round(p.maxHp * 0.4); this.ui.toast('Revived!'); }
     p.hp = Math.min(p.maxHp, p.hp + Math.round(p.maxHp * 0.25)); p.mana = p.maxMana;
     const bonus = 10 + this.wave * 4; p.coins += bonus; this.stats.coinsEarned += bonus; this.ui.toast('+' + bonus + ' coins wave bonus');
   }
+  learnSkill(id, replaceIdx) { const p = this.p; const sk = { id, cd: 0 }; if (p.skills.length < 2) p.skills.push(sk); else p.skills[replaceIdx ?? 0] = sk; this.ui.toast('New skill: ' + SKILLS[id].n); }
   shopDone() { if (this.isHost) this._shopDone = true; else Net.send('host', { k: 'ready' }); }
   checkTeamWipe() {
     if (!this.isHost) return;
@@ -787,7 +883,7 @@ export class Game {
       case 'espawn': if (!this.isHost) { const e = this.spawnEnemy(d.type, d.lvl, new THREE.Vector3(d.x, 0, d.z), { id: d.id, look: d.look, name: d.name, state: d.st, remote: true, duel: d.duel }); } break;
       case 'es': if (!this.isHost) for (const a of d.e) { const e = this.enemies.get(a[0]); if (!e || e.state === 'dead') continue; e.tpos.set(a[1], 0, a[2]); e.tyaw = a[3]; const s = STATES[a[4]]; if (s !== e.state) { e.state = s; e.t = 0; } e.k = a[5]; e.hp = a[6]; e.blocking = s === 'block'; } break;
       case 'edie': if (!this.isHost) { const e = this.enemies.get(d.id); if (e && e.state !== 'dead') { e.hp = 0; this.setE(e, 'dead'); e.deadT = 0; e.model.fallDir = d.fd; e.model.fallSide = d.fs; e.vel.set(d.dx * 3, 0, d.dz * 3); Snd.play('die', this.vol(e.pos)); this.world.excite = Math.min(1, this.world.excite + 0.3); this.onEnemyDeath(e, d.by); } } break;
-      case 'wave': if (!this.isHost) { const prev = this.phase; if (d.n !== this.wave && d.phase === 'intro') { this.ui.banner('WAVE ' + d.n, d.n % 5 === 0 ? 'A CHAMPION ENTERS THE ARENA' : 'SURVIVE!'); Snd.play('horn'); } this.wave = d.n; this.waveKilled = d.killed; this.waveTotal = d.total; this.phase = d.phase; if (d.phase === 'clear' && prev !== 'clear') { this.ui.banner('WAVE ' + d.n + ' CLEARED', 'The crowd roars!'); Snd.play('cheer'); this.stats.waves = d.n; this.onWaveClear(); } if (d.phase === 'shop' && prev !== 'shop') { this.phaseT = 0; this.ui.openShop(d.n); } if (d.phase !== 'shop' && prev === 'shop') this.ui.closeShop(); } break;
+      case 'wave': if (!this.isHost) { const prev = this.phase; if (d.n !== this.wave && d.phase === 'intro') { this.ui.banner('WAVE ' + d.n, d.n % 5 === 0 ? 'A CHAMPION ENTERS THE ARENA' : 'SURVIVE!'); Snd.play('horn'); } this.wave = d.n; this.waveKilled = d.killed; this.waveTotal = d.total; this.phase = d.phase; if (d.phase === 'clear' && prev !== 'clear') { this.ui.banner('WAVE ' + d.n + ' CLEARED', 'The crowd roars!'); Snd.play('cheer'); this.stats.waves = d.n; this.onWaveClear(); } if (d.phase === 'shop' && prev !== 'shop') { this.phaseT = 0; this.ui.openShop(d.n); if (d.n % 8 === 0) this.ui.skillPick(); } if (d.phase !== 'shop' && prev === 'shop') this.ui.closeShop(); } break;
       case 'ready': if (this.isHost) { this._ready = (this._ready || new Set()); this._ready.add(from); } break;
       case 'drop': if (!this.isHost) this.spawnDrop(d.kind, d.x, d.z, d.id); break;
       case 'picked': if (!this.isHost) { this.removeDrop(d.id); if (d.by === Net.id) this.applyDrop(d.kind); } break;
@@ -804,6 +900,8 @@ export class Game {
       case 'mend': if (!this.isHost) this.finish({ mode: 'duel', won: d.winner === Net.id }); break;
       case 'revive': if (this.p.downed) { this.p.downed = false; this.p.hp = Math.round(this.p.maxHp * 0.4); this.ui.toast('You were revived!'); Snd.play('heal'); } break;
       case 'over': if (!this.isHost) this.gameOver(); break;
+      case 'gust': this.gust = { x: d.x, z: d.z, t: 2.2 }; this.ui.toast('🌬️ Wind gust!'); break;
+      case 'strike': this.addWarn(d.x, d.z, 2.4, 1.3); setTimeout(() => this.lightning(d.x, d.z, false), 1300); break;
     }
   }
   sendState(force) {
@@ -828,6 +926,9 @@ export class Game {
     if (this.slowmo > 0) { this.slowmo -= dt; dt *= 0.35; }
     if (!this.paused) this.updatePlayer(dt); else { this.lookD = [0, 0]; }
     if (this.mode === 'survival') this.updateSurvival(dt); else this.updateDuel(dt);
+    this.updateWeather(dt);
+    if (!this.isHost && this.gust) { this.gust.t -= dt; this.p.vel.x += this.gust.x * 9 * dt; this.p.vel.z += this.gust.z * 9 * dt; if (this.gust.t <= 0) this.gust = null; }
+    if (this.phase === 'fight' && !this.paused) { save.play.secs = (save.play.secs || 0) + dt; }
     if (this.phase !== 'intro' || this.mode === 'survival') this.updateEnemies(dt);
     // client-side enemy interpolation
     if (!this.isHost) for (const e of this.enemies.values()) if (e.state !== 'dead') { e.pos.x += (e.tpos.x - e.pos.x) * Math.min(1, dt * 12); e.pos.z += (e.tpos.z - e.pos.z) * Math.min(1, dt * 12); e.yaw += angDiff(e.yaw, e.tyaw) * Math.min(1, dt * 12); }
@@ -836,16 +937,20 @@ export class Game {
     for (const r of this.remotes.values()) {
       r.pos.lerp(r.tpos, Math.min(1, dt * 14)); r.yaw += angDiff(r.yaw, r.tyaw) * Math.min(1, dt * 14);
       r.model.root.position.copy(r.pos); r.model.root.rotation.y = r.yaw;
-      r.model.animate(dt, { speed: r.speed || 0, state: r.anim === 'downed' ? 'downed' : r.anim, k: r.k, blocking: r.blocking, combat: true, dead: r.dead, kind: WEAPONS[r.look.weapon]?.kind });
+      const rdx = r.pos.x - (r._px ?? r.pos.x), rdz = r.pos.z - (r._pz ?? r.pos.z); r._px = r.pos.x; r._pz = r.pos.z; if (Math.hypot(rdx, rdz) > 0.005) r._mr = angDiff(r.yaw, Math.atan2(rdx, rdz));
+      r.model.animate(dt, { moveRel: r._mr || 0, speed: r.speed || 0, state: r.anim === 'downed' ? 'downed' : r.anim, k: r.k, blocking: r.blocking, combat: true, dead: r.dead, kind: WEAPONS[r.look.weapon]?.kind });
     }
     // enemy models
     for (const e of this.enemies.values()) {
+      const mdx = e.pos.x - (e._px ?? e.pos.x), mdz = e.pos.z - (e._pz ?? e.pos.z); e._px = e.pos.x; e._pz = e.pos.z;
+      const vel = dt > 0 ? Math.hypot(mdx, mdz) / dt : 0; e._vs = (e._vs || 0) + (vel - (e._vs || 0)) * Math.min(1, dt * 10);
+      if (vel > 0.3) e._mr = angDiff(e.yaw, Math.atan2(mdx, mdz));
       e.model.root.position.copy(e.pos); e.model.root.rotation.y = e.yaw;
-      const st = e.state;
-      const a = { speed: e.moving || (st === 'chase' || st === 'spawn' || st === 'circle' ? e.speed * 0.8 : 0), combat: st !== 'spawn' && st !== 'cheer', dead: st === 'dead', kind: WEAPONS[e.def.w].kind, blocking: e.blocking };
+      const st = e.state; e.flash = Math.max(0, (e.flash || 0) - dt * 5);
+      const a = { speed: st === 'dead' ? 0 : e._vs, moveRel: e._mr || 0, hitFlash: e.flash, combat: st !== 'spawn' && st !== 'cheer', dead: st === 'dead', kind: WEAPONS[e.def.w].kind, blocking: e.blocking };
       if (st === 'wind') { a.state = 'wind'; a.k = e.k; } else if (st === 'strike') { a.state = 'strike'; a.k = e.k; } else if (st === 'recover') { a.state = 'recover'; a.k = e.k; }
       else if (st === 'hit') { a.state = 'hit'; a.k = e.t / 0.32; } else if (st === 'stun') a.state = 'stun'; else if (st === 'throw') { a.state = 'throw'; a.k = e.k; }
-      else if (st === 'slam') { a.state = 'slam'; a.k = e.k; } else if (st === 'cheer') a.state = 'cheer'; else if (st === 'charge') { a.speed = e.k ? 12 : 0; }
+      else if (st === 'slam') { a.state = 'slam'; a.k = e.k; } else if (st === 'cheer') a.state = 'cheer'; else if (st === 'charge') { a.speed = e.k ? 12 : 0; } else if (st === 'roll') { a.state = 'roll'; a.k = e.k; }
       e.model.animate(dt, a);
     }
     for (const dcl of this.decals) { dcl.life -= dt; dcl.m.material.opacity = 0.15 + 0.35 * (1 - dcl.life / dcl.max); dcl.m.scale.setScalar(0.3 + 0.7 * (1 - dcl.life / dcl.max)); if (dcl.life <= 0) this.scene.remove(dcl.m); }

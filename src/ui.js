@@ -4,6 +4,9 @@ import { WEAPONS, WEAPON_KEYS, SHIELDS, SHIELD_KEYS, ARMORS, LADDER, OUTFITS, WS
 import { Snd } from './fx.js';
 import { In, isTouch } from './input.js';
 import { Net } from './net.js';
+import { save as _s } from './data.js';
+import { ARENAS, ensureMeta, itemById, upgradeCost, MAX_LVL, DAILY, PLAYTIME, STAGE_REWARDS, dayKey, grantReward, T as TL, talentPointsTotal, talentPointsSpent } from './meta.js';
+import { SKILLS } from './game.js';
 
 const $ = s => document.querySelector(s);
 const fmt = n => n >= 10000 ? (n / 1000).toFixed(1) + 'k' : '' + n;
@@ -137,6 +140,8 @@ export class UI {
       <div class="toggle"><span>Graphics quality</span><div class="row">${['Low', 'Medium', 'High'].map((n, i) => `<button class="btn sm ${S.quality === i ? '' : 'dark'}" data-a="quality" data-v="${i}">${n}</button>`).join('')}</div></div>
       <div class="toggle"><span>Camera shake</span><button class="btn sm ${S.shake ? '' : 'dark'}" data-a="tog" data-v="shake">${S.shake ? 'ON' : 'OFF'}</button></div>
       <div class="toggle"><span>Blood effects</span><button class="btn sm ${S.blood ? '' : 'dark'}" data-a="tog" data-v="blood">${S.blood ? 'ON' : 'OFF'}</button></div>
+      <div class="toggle"><span>Auto-aim (melee)</span><button class="btn sm ${S.autoAim ? '' : 'dark'}" data-a="tog" data-v="autoAim">${S.autoAim ? 'ON' : 'OFF'}</button></div>
+      <div class="toggle"><span>Tutorial</span><button class="btn sm dark" data-a="replayTut">Replay with Doctore Brann</button></div>
       <div class="toggle"><span>Invert look</span><button class="btn sm ${S.invert ? '' : 'dark'}" data-a="tog" data-v="invert">${S.invert ? 'ON' : 'OFF'}</button></div>
       <div class="note">${isTouch ? 'Left side: move · Right side: drag to look · Hold ⚔ to charge a heavy attack' : 'WASD move · Mouse look · LMB attack (hold = heavy) · RMB block (tap right as they hit = PARRY) · F kick · Q lightning · Space jump · C dash · Shift sprint · E pick up/revive · R potion'}</div>
       <div class="row" style="margin-top:12px"><button class="btn dark sm" data-a="${this.g.running ? 'pause' : 'menu'}">← Back</button></div>`);
@@ -168,7 +173,7 @@ export class UI {
     const pool = [];
     for (const k of Object.keys(tierW)) if (k !== p.weapon && (tierW[k] <= 1 + Math.floor(wave / 3))) pool.push({ type: 'w', k, rar: tierW[k], price: 35 + tierW[k] * 45 + wave * 3, ic: WICON[k], t: WEAPONS[k].n, d: WEAPONS[k].d });
     for (const k of ['wood', 'bronze', 'tower']) if (k !== p.shield) { const r = { wood: 1, bronze: 2, tower: 3 }[k]; if (r <= 1 + Math.floor(wave / 4)) pool.push({ type: 's', k, rar: r, price: 30 + r * 40, ic: '🛡️', t: SHIELDS[k].n, d: SHIELDS[k].d }); }
-    if (p.armor < 4) { const n = p.armor + 1; pool.push({ type: 'a', k: n, rar: n, price: 50 + n * 55, ic: '🦺', t: ARMORS[n].n + ' Armor', d: `+${ARMORS[n].hp} max HP, −${Math.round(ARMORS[n].red * 100)}% damage` }); }
+    if ((p.runArmor || 0) < 4) { const n = (p.runArmor || 0) + 1; pool.push({ type: 'a', k: n, rar: n, price: 50 + n * 55, ic: '🦺', t: ARMORS[n].n + ' Armor', d: `+${ARMORS[n].hp} max HP, −${Math.round(ARMORS[n].red * 100)}% damage` }); }
     pool.push({ type: 'p', rar: 1, price: 25, ic: '🧪', t: 'Health Potion', d: 'Heals 50 HP. Use with R / 🧪' });
     pool.push({ type: 'b', k: 'hp', rar: 2, price: 45, ic: '❤️', t: 'Lion Heart', d: '+15 max HP for this run' });
     pool.push({ type: 'b', k: 'dmg', rar: 3, price: 60, ic: '💪', t: 'Bull Strength', d: '+10% damage for this run' });
@@ -189,7 +194,7 @@ export class UI {
   shopBuy(i) {
     const o = this.offers[i], p = this.g.p; if (!o || o.sold || p.coins < o.price) return;
     p.coins -= o.price; o.sold = true; Snd.play('buy');
-    if (o.type === 'w') p.weapon = o.k; if (o.type === 's') p.shield = o.k; if (o.type === 'a') p.armor = o.k;
+    if (o.type === 'w') p.weapon = o.k; if (o.type === 's') p.shield = o.k; if (o.type === 'a') p.runArmor = o.k;
     if (o.type === 'p') p.potions++;
     if (o.type === 'b') { if (o.k === 'hp') p.bonusHp += 15; if (o.k === 'dmg') p.bonusDmg += 0.1; if (o.k === 'heal') p.hp = p.maxHp; if (o.k === 'mana') { p.maxMana += 20; p.mana = p.maxMana; } }
     const before = p.maxHp; this.g.applyLoadout(); if (p.maxHp > before) p.hp += p.maxHp - before;
@@ -200,8 +205,9 @@ export class UI {
     this.inGame(false); document.exitPointerLock?.();
     let xp = 0, gold = 0, pxp = 0, title = '', sub = '';
     if (res.mode === 'survival') {
-      const w = res.waves || 0; xp = res.kills * 12 + w * 45; gold = w * 15 + res.kills * 3 + Math.floor((this.g.p.coins || 0) * 0.5); pxp = res.kills * 8 + w * 35;
-      title = 'Survived ' + w + ' wave' + (w === 1 ? '' : 's');
+      const w = res.waves || 0; xp = res.kills * 12 + w * 45; if (this.g.night) gold = 0; gold = w * 15 + res.kills * 3 + Math.floor((this.g.p.coins || 0) * 0.5); pxp = res.kills * 8 + w * 35;
+      title = res.stageClear ? '🏆 STAGE CLEARED!' : 'Survived ' + w + ' wave' + (w === 1 ? '' : 's');
+      if (res.stageClear) { const id = this.g.arenaId + (this.g.night ? 'N' : ''); save.stages[id] = (save.stages[id] || 0) + 1; xp += 300; gold += 250; sub = 'Stage chest ready in Gifts! Next arena unlocked.'; }
       const key = this.g.online ? 'bestWaveMP' : 'bestWave'; if (w > save[key]) { save[key] = w; sub = '🏆 New best!'; }
     } else {
       const won = res.won; xp = won ? 160 : 50; pxp = won ? 140 : 45; title = won ? 'VICTORY' : 'DEFEAT';
@@ -269,8 +275,32 @@ export class UI {
       case 'reroll': if (g.p.coins >= this.reroll) { g.p.coins -= this.reroll; this.reroll += 10; this.offers = this.rollOffers(this.shopWave); Snd.play('coin'); this.renderShop(); } break;
       case 'shopDone': g.shopDone(); if (!g.online) this.closeShop(); else { el.disabled = true; el.textContent = 'Waiting…'; } break;
       case 'levelUps': this.levelUps(); break;
+      case 'arenas': this.arenas(v === undefined ? this._night : v === '1'); break;
+      case 'pickArena': this.pickArena(+v); break;
+      case 'go': this.begin({ mode: 'survival', arena: ARENAS[this._arena].id, night: !!this._night, stage: v === 'stage' }); break;
+      case 'inventory': this.inventory(); break;
+      case 'forge': this.inventory(this._inv?.sel, true); break;
+      case 'invSel': this.inventory(v, this._inv?.forge); break;
+      case 'invSort': this._sort = v; this.inventory(this._inv?.sel, this._inv?.forge); break;
+      case 'invEquip': { const it = itemById(v); if (it) { save.eq[it.slot] = it.id; if (it.slot === 'weapon' && WEAPONS[it.kind].twoHand) {} persist(); g.buildPreview(); Snd.play('buy'); } this.inventory(v, this._inv?.forge); break; }
+      case 'invSell': { const it = itemById(v); if (it && save.eq[it.slot] !== it.id) { save.gold += 20 + it.r * 40 + it.lvl * 10; save.inv = save.inv.filter(x => x !== it); persist(); Snd.play('coin'); } this.inventory(null, this._inv?.forge); break; }
+      case 'forgeUp': { const it = itemById(v); if (it && it.lvl < MAX_LVL[it.r] && save.gold >= upgradeCost(it)) { save.gold -= upgradeCost(it); it.lvl++; persist(); Snd.play('level'); g.buildPreview(); } this.inventory(v, true); break; }
+      case 'chests': this.chests(); break;
+      case 'openChest': this.openChest(v); break;
+      case 'gifts': this.gifts(v); break;
+      case 'claimDaily': if (save.daily.last !== dayKey()) { const yest = save.daily.last; save.daily.streak = (yest && dayKey() - yest <= 1 ? save.daily.streak : 0) + 1; save.daily.last = dayKey(); this.claim(DAILY[(save.daily.streak - 1) % 7]); } this.gifts('daily'); break;
+      case 'claimTime': { const r = PLAYTIME[save.play.claimed]; if (r && save.play.secs / 60 >= r.min) { save.play.claimed++; this.claim(r.min === 10 ? Object.assign({ keys: 1 }, r) : r); } this.gifts('time'); break; }
+      case 'claimStage': { save.stageClaim = save.stageClaim || {}; if (save.stages[v] && !save.stageClaim[v]) { save.stageClaim[v] = 1; this.claim(Object.assign({}, STAGE_REWARDS, v.endsWith('N') ? { gems: 20, item: 3 } : {})); } this.gifts('stage'); break; }
+      case 'talents': this.talents(); break;
+      case 'talentUp': if (talentPointsTotal() > talentPointsSpent() && TL(v) < 10) { save.talents[v] = TL(v) + 1; persist(); Snd.play('buy'); } this.talents(); break;
+      case 'talentReset': if (save.gold >= 200 && talentPointsSpent()) { save.gold -= 200; save.talents = {}; persist(); } this.talents(); break;
+      case 'skillTake': if (g.p.skills.length < 2) { g.learnSkill(v); this.skillDone(); } else this.renderSkillPick(v); break;
+      case 'skillReplace': g.learnSkill(this._skillChosen, +v); this.skillDone(); break;
+      case 'skillSkip': this.skillDone(); break;
+      case 'replayTut': save.tutorial = 0; save.tips = {}; persist(); this.menu(); break;
     }
   }
+  skillDone() { if (this.shopOpen) this.renderShop(); else this.hide(); }
   equip(c, k) {
     if (c === 'w') save.weapon = k; if (c === 's') save.shield = k; if (c === 'a') save.armor = +k;
     if (c === 'o') save.outfit = k; if (c === 'k') save.wskin = k;
@@ -282,11 +312,19 @@ export class UI {
     this.g.start(opts);
     In.enabled = true; In.clearPressed();
     if (!isTouch) $('#c').requestPointerLock?.();
+    if (opts.tutorial) setTimeout(() => this.combatTutorial(), 2600);
+    this.renderSkillHud();
   }
   inGame(on) {
     $('#hud').classList.toggle('off', !on); $('#touch').classList.toggle('off', !on || !isTouch);
     $('#pauseBtn').style.display = on ? 'block' : 'none';
     if (!on) { this.octx.clearRect(0, 0, this.ov.width, this.ov.height); }
+  }
+  renderSkillHud() {
+    const el = $('#skhud'); if (!el) return; const sk = this.g.p.skills || [];
+    el.innerHTML = [0, 1].map(i => sk[i] ? `<div class="sk" id="skh${i}">${SKILLS[sk[i].id].ic}<i></i><small>${isTouch ? '' : i + 1}</small></div>` : '').join('');
+    for (const i of [0, 1]) { const b = $('#tbSk' + (i + 1)); if (b) { b.style.display = sk[i] && isTouch ? 'flex' : 'none'; if (sk[i]) b.firstChild.textContent = SKILLS[sk[i].id].ic; } }
+    this._skN = sk.map(s => s.id).join();
   }
   // ================= HUD =================
   banner(t, s) { $('#bT').textContent = t; $('#bS').textContent = s || ''; const b = $('#banner'); b.classList.add('on'); clearTimeout(this._bt); this._bt = setTimeout(() => b.classList.remove('on'), 2300); }
@@ -311,6 +349,8 @@ export class UI {
       $('#badge').style.display = ''; $('#waveN').textContent = g.round || 1; $('#wbar').style.display = 'none';
       const w = g.wins || [0, 0]; $('#pips').innerHTML = `<i class="${w[0] > 0 ? 'w' : ''}"></i><i class="${w[0] > 1 ? 'w' : ''}"></i>&nbsp;&nbsp;<i class="${w[1] > 0 ? 'l' : ''}"></i><i class="${w[1] > 1 ? 'l' : ''}"></i>`;
     }
+    if ((p.skills || []).map(s => s.id).join() !== this._skN) this.renderSkillHud();
+    (p.skills || []).forEach((sk, i) => { const k = sk.cd / SKILLS[sk.id].cd; const e = $('#skh' + i + ' i'); if (e) e.style.height = (k * 100) + '%'; const b = $('#tbSk' + (i + 1)); if (b) b.classList.toggle('cd', k > 0); });
     $('#charge').style.opacity = p.state === 'wind' && p.charge > 0.05 ? 1 : 0; $('#chargeF').style.width = (p.charge * 100) + '%';
     // prompt
     let pr = '';

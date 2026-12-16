@@ -33,7 +33,7 @@ export const ARMORS = [
 ];
 
 export const TUNICS = [0xb3261e, 0x1f5fb3, 0x2f8f3a, 0x7b2fa8, 0xd07a12, 0x2b2b2b, 0xe9e3d2, 0x0f8b8d];
-export const SKINS = [0xe8b88f, 0xc98f5f, 0x8d5a3b, 0xf3cfaa, 0xa8704a, 0x6b4329];
+export const SKINS = [0xd9a27a, 0xc08458, 0x8d5a3b, 0xe6b48e, 0xa8704a, 0x6b4329];
 export const CRESTS = [0xd22222, 0xf5f5f5, 0x222222, 0x2a6fd6, 0xf2b705, 0x22aa55];
 
 // enemy archetypes
@@ -87,7 +87,8 @@ const defaults = () => ({
   owned: { w: { fists: 1, club: 1 }, s: { none: 1, wood: 1 }, a: { 0: 1 } },
   ladder: 0, prestige: 0, bestWave: 0, bestWaveMP: 0, gems: 0,
   passXp: 0, passClaimed: 0, outfit: 'default', wskin: 'steel', outfits: { default: 1 }, wskins: { steel: 1 }, crests: {},
-  settings: { sens: 1, sfx: 0.8, music: 0.45, quality: 1, fov: 75, blood: 1, shake: 1, invert: 0 },
+  settings: { sens: 1, sfx: 0.8, music: 0.45, quality: 1, fov: 75, blood: 1, shake: 1, invert: 0, autoAim: 1 },
+  tutorial: 0, tips: {},
 });
 export let save;
 try { save = Object.assign(defaults(), JSON.parse(localStorage.getItem(SAVE_KEY) || '{}')); }
