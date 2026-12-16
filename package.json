@@ -1,0 +1,23 @@
+{
+  "name": "sandblade-arena",
+  "version": "1.0.0",
+  "description": "Sandblade Arena - 3D gladiator arena game. Made by Ulian Voskoboynikov.",
+  "main": "server/server.js",
+  "scripts": {
+    "start": "node server/server.js",
+    "build": "esbuild src/main.js --bundle --minify --format=esm --target=es2022 --outfile=www/bundle.js"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "dependencies": {
+    "ws": "^8.23.3"
+  },
+  "devDependencies": {
+    "three": "^0.170.0",
+    "esbuild": "^0.28.2"
+  },
+  "engines": {
+    "node": ">=18"
+  }
+}
