@@ -1,0 +1,37 @@
+# Включён ли вход только через хаб
+enabled: true
+# Имя этого сервера в хабе: richworld или richsmp
+id: richsmp
+# Открытый ключ RichBOX (пишется в консоли RichBOX при запуске). Не секрет.
+# Пока пусто, вход работает как раньше, с паролем.
+key: "MCowBQYDK2VwAyEAXENbbB5rKk+sR/MeqrZy40CqS0frc6rLv6aLe9m6rCY="
+# Куда отправляет команда возврата в хаб
+hub: "richbox.mcsh.gg"
+hub-commands: [hub, lobby, richbox]
+# Что видит игрок, который зашёл напрямую
+message: "&#c86bfa&lRICHBOX\n\n&fНа этот сервер можно зайти только через хаб.\n\n&fДобавь сервер: &#c86bfarichbox.mcsh.gg\n&7Введи там пароль, нажми на компас и выбери сервер"
+# Общие ричики и сайт
+bank-url: "https://ggmyfgmvhvqmqwnyycqn.supabase.co/functions/v1/rich"
+site-url: "https://richbox.onrender.com"
+# Эти команды открывают сайт
+site-commands: [donate, донат]
+# Ранги от младшего к старшему
+ranks: []
+# Чем выдавать покупку, если не подходит обычная команда: aimbuy ник товар 1
+items: {}
+# Меню как на RichBOX: живая рамка цвета сервера
+purple-menus: true
+# В этих меню пустые места тоже заполняются стеклом (часть названия)
+fill-menus: []
+# Цвет сервера: гриф оранжевый, анархия красная
+color: "#ff3030"
+# Рамка меню, 5 цветов стекла
+frame: [RED, RED, ORANGE, RED, RED]
+# Техработы: на сервере остаются только овнер, админ и Tech Admin
+works: false
+# Имя режима перед сообщениями
+prefix: "АНАРХИЯ"
+# Полоса локатора вместо опыта: false значит выключена
+locator-bar: false
+# Ресурспаки по желанию (табличка и /ресурспак): адрес|sha1
+packs: []
