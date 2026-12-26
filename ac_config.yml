@@ -1,0 +1,17 @@
+# Кто видит сообщения античита
+staff: [richac.staff, richbox.helper, aim.staff, aim.mod, aim.admin]
+# Как следить за игроком из меню
+spec-command: "watch %nick%"
+spec-exit: "leave"
+# С какой суммы очков писать администрации и кикать
+alert-at: 3
+kick-at: 20
+# Сколько киков за сутки до бана
+kicks-to-ban: 3
+kick-message: "&#ff5e5e&lАНТИЧИТ\n\n&fОтключи читы, автокликер и запрещённые моды.\n&7Если это ошибка, напиши администрации в Discord."
+# Бан на 3, потом 14, потом 30 дней. %days% подставится само
+ban: true
+ban-command: "gban %nick% %days%d Читы (античит)"
+# Рамка меню и цвет
+pane: RED_STAINED_GLASS_PANE
+color: "#ff3b3b"
