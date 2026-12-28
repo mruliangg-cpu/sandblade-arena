@@ -119,7 +119,7 @@ const M=[['box1','richbox','Box PvP 1','Box 1','pick','#7b2fe0','#fff','#c49aff'
 ['anarchy','richsmp','Анархия','Анархия','skull','#9c1230','#fff','#ff8fa6','anarchy','Выживание без правил: приваты, боссы, поезд и своя торговля. Монеты анархии меняются на ричики.'],
 ['events','richevents','Ивенты','Ивенты','star','#f5b90a','#261700','#ffd23d','events','Турнир, Осада баз и Сфера. Победители получают ричики.'],
 ['grief','richworld','Гриф','Гриф','tnt','#f07a13','#241000','#ffae66','','Новый гриф ещё строится.'],
-['help','misc','Помощь с аккаунтом','Помощь','heart','#1b74bd','#fff','#8cc8ff','hub','Размут, разбан и возврат украденного аккаунта. Можно купить себе или другу.']].map(a=>({k:a[0],id:a[1],name:a[2],slot:a[3],ic:a[4],c:a[5],on:a[6],md:a[7],img:a[8],say:a[9]}));
+['help','misc','Размут и разбан','Помощь','heart','#1b74bd','#fff','#8cc8ff','hub','Размут и разбан. Можно купить себе или другу.']].map(a=>({k:a[0],id:a[1],name:a[2],slot:a[3],ic:a[4],c:a[5],on:a[6],md:a[7],img:a[8],say:a[9]}));
 const SN={richbox:'Box PvP 1',richbox2:'Box PvP 2',richduels:'Дуэли',richsmp:'Анархия',richevents:'Ивенты',richworld:'Гриф'};
 let D=null,cur=M.find(m=>'#'+m.k==location.hash)||M[0],tok='',tm=0,last='';const S={pick:{},loc:0,wiki:'pets',q:'',cat:'',goal:'',hours:2,sort:''};
 try{tok=localStorage.getItem('rich')||''}catch(e){}const keep=t=>{tok=t;try{t?localStorage.setItem('rich',t):localStorage.removeItem('rich')}catch(e){}};
