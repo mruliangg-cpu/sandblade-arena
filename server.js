@@ -3,7 +3,7 @@ const http = require('http'), { WebSocketServer } = require('ws'), crypto = requ
 const MAX_PLAYERS = 4, MAX_ROOMS = 150, MAX_MSG = 1 << 20, SLOW = 96 * 1024, ABC = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
 const rooms = new Map();
 const srv = http.createServer((q, r) => {
-  r.setHeader('content-type', 'text/plain; charset=utf-8'); r.setHeader('cache-control', 'no-store');
+  r.setHeader('content-type', 'text/plain; charset=utf-8'); r.setHeader('cache-control', 'no-store'); r.setHeader('access-control-allow-origin', '*');
   if (q.url === '/health' || q.url === '/') { let n = 0; rooms.forEach(x => n += x.p.size); r.end('SHHHEIST ok rooms=' + rooms.size + ' players=' + n); }
   else { r.statusCode = 404; r.end('нет такой страницы'); }
 });
