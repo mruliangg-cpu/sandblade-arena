@@ -1,1 +1,1 @@
-Части архива SHHHEIST 0.9.2 для сайта игры. Склейка: cat p092_* > SHHHEIST.zip
+Части архива SHHHEIST 0.10.0 для сайта игры. Склейка: cat p100_* > SHHHEIST.zip
