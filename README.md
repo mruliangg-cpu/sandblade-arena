@@ -1,1 +1,1 @@
-Части архива SHHHEIST 0.7 для сайта игры. Склейка: cat p07_* > SHHHEIST.zip
+Части архива SHHHEIST 0.8 для сайта игры. Склейка: cat p08_* > SHHHEIST.zip
