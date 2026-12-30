@@ -2,7 +2,30 @@
 const http = require('http'), { WebSocketServer } = require('ws'), crypto = require('crypto');
 const MAX_PLAYERS = 4, MAX_ROOMS = 150, MAX_MSG = 1 << 20, SLOW = 96 * 1024, ABC = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
 const rooms = new Map();
+// таблица «ночи дня»: живёт в памяти, игра сама присылает свой рекорд заново
+const boards = new Map();   // день -> Map(uid -> запись)
+const dayOk = d => /^\d{4}-\d\d-\d\d$/.test(d) && Math.abs(Date.parse(d) - Date.now()) < 2.2 * 864e5;
+const board = d => { let b = boards.get(d); if (!b) { boards.set(d, b = new Map()); for (const k of boards.keys()) if (!dayOk(k)) boards.delete(k); } return b; };
+const top = (d, uid) => { const a = [...board(d)].sort((x, y) => y[1].score - x[1].score || x[1].at - y[1].at); return JSON.stringify({ top: a.slice(0, 20).map(([u, v]) => ({ name: v.name, skin: v.skin, score: v.score, me: u === uid })), rank: a.findIndex(x => x[0] === uid) + 1, total: a.length }); };
+const hits = new Map(); setInterval(() => hits.clear(), 60000).unref();
 const srv = http.createServer((q, r) => {
+  const u = new URL(q.url, 'http://x'), json = t => { r.setHeader('content-type', 'application/json; charset=utf-8'); r.end(t); };
+  if (u.pathname === '/board' || u.pathname === '/score') {
+    r.setHeader('access-control-allow-origin', '*'); r.setHeader('access-control-allow-headers', 'content-type'); r.setHeader('cache-control', 'no-store');
+    const ip = String(q.headers['x-forwarded-for'] || q.socket.remoteAddress).split(',')[0], n = (hits.get(ip) || 0) + 1; hits.set(ip, n); if (n > 60) { r.statusCode = 429; return r.end(); }
+    if (q.method === 'OPTIONS') return r.end();
+    if (u.pathname === '/board') { const d = u.searchParams.get('day') || ''; if (!dayOk(d)) { r.statusCode = 400; return r.end(); } return json(top(d, '')); }
+    if (q.method !== 'POST') { r.statusCode = 405; return r.end(); }
+    let b = ''; q.on('data', c => { b += c; if (b.length > 2000) q.destroy(); });
+    q.on('end', () => {
+      let m; try { m = JSON.parse(b); } catch { r.statusCode = 400; return r.end(); }
+      const sc = Math.round(Number(m && m.score)); if (!m || !dayOk(m.day) || !/^[0-9a-f]{12,32}$/.test(m.uid) || !(sc > 0 && sc < 20000)) { r.statusCode = 400; return r.end(); }
+      const t = board(m.day), old = t.get(m.uid), name = String(m.name || '').replace(/[^\p{L}\p{N} _.\-]/gu, '').trim().slice(0, 14) || '???';
+      if (old || t.size < 5000) t.set(m.uid, { name, skin: String(m.skin || '').replace(/[^a-z0-9_]/g, '').slice(0, 20), score: Math.max(sc, old ? old.score : 0), at: old && old.score >= sc ? old.at : Date.now() });
+      json(top(m.day, m.uid));
+    });
+    return;
+  }
   r.setHeader('content-type', 'text/plain; charset=utf-8'); r.setHeader('cache-control', 'no-store'); r.setHeader('access-control-allow-origin', '*');
   if (q.url === '/health' || q.url === '/') { let n = 0; rooms.forEach(x => n += x.p.size); r.end('SHHHEIST ok rooms=' + rooms.size + ' players=' + n); }
   else { r.statusCode = 404; r.end('нет такой страницы'); }
